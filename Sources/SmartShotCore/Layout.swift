@@ -7,63 +7,65 @@ public enum StripHit: Equatable {
     case folderButton
 }
 
-/// Géométrie du panneau : un en-tête, puis une rangée droite de cartes, la plus récente à gauche.
-/// Origine en bas à gauche.
+/// Géométrie du panneau : un en-tête en haut, puis une colonne de cartes,
+/// la plus récente en bas (près du Dock), la plus ancienne en haut. Origine en bas à gauche.
 public struct StripLayout: Equatable {
     public static let padding: CGFloat = 14
-    public static let card = CGSize(width: 176, height: 116)
     public static let spacing: CGFloat = 10
     public static let headerHeight: CGFloat = 24
     public static let headerGap: CGFloat = 10
-    public static let captionHeight: CGFloat = 20
-    public static let folderButtonWidth: CGFloat = 176
+    public static let captionHeight: CGFloat = 18
     public static let cornerRadius: CGFloat = 22
-    public static let maxFiles = 10
+    public static let maxFiles = 15
+    /// Tailles de carte proposées dans les réglages : petite, moyenne, grande.
+    public static let cardSizes = [CGSize(width: 132, height: 88), CGSize(width: 176, height: 116),
+                                   CGSize(width: 248, height: 162)]
 
     public let count: Int
+    public let card: CGSize
     /// Une ligne de nom sous chaque carte.
     public let captions: Bool
     /// Bouton « Ouvrir dans le Finder » dans l'en-tête.
     public let folderButton: Bool
 
-    public init(count: Int, captions: Bool, folderButton: Bool) {
+    public init(count: Int, card: CGSize = StripLayout.cardSizes[1], captions: Bool, folderButton: Bool) {
         self.count = max(0, count)
+        self.card = card
         self.captions = captions
         self.folderButton = folderButton
     }
 
-    private var cardsWidth: CGFloat {
-        CGFloat(max(count, 1)) * Self.card.width + CGFloat(max(count, 1) - 1) * Self.spacing
+    /// Hauteur occupée par une carte, son nom éventuel et l'espace qui la sépare de la suivante.
+    private static func pitch(card: CGSize, captions: Bool) -> CGFloat {
+        card.height + (captions ? captionHeight : 0) + spacing
     }
 
-    private var cardsY: CGFloat { Self.padding + (captions ? Self.captionHeight : 0) }
+    private var pitch: CGFloat { Self.pitch(card: card, captions: captions) }
 
     public var size: CGSize {
-        // Avec le bouton, l'en-tête a besoin d'une largeur minimale pour le titre et le bouton.
-        let content = folderButton ? max(cardsWidth, 330) : cardsWidth
-        return CGSize(width: content + Self.padding * 2,
-                      height: cardsY + Self.card.height + Self.headerGap + Self.headerHeight + Self.padding)
+        CGSize(width: card.width + Self.padding * 2, height: headerFrame.maxY + Self.padding)
     }
 
     public func cardFrame(_ index: Int) -> CGRect {
-        CGRect(x: Self.padding + CGFloat(index) * (Self.card.width + Self.spacing), y: cardsY,
-               width: Self.card.width, height: Self.card.height)
+        CGRect(x: Self.padding, y: Self.padding + CGFloat(index) * pitch + (captions ? Self.captionHeight : 0),
+               width: card.width, height: card.height)
     }
 
     public func captionFrame(_ index: Int) -> CGRect {
-        let card = cardFrame(index)
-        return CGRect(x: card.minX, y: Self.padding - 4, width: card.width, height: Self.captionHeight)
+        CGRect(x: Self.padding, y: Self.padding + CGFloat(index) * pitch - 2,
+               width: card.width, height: Self.captionHeight)
     }
 
     public var headerFrame: CGRect {
-        CGRect(x: Self.padding, y: cardsY + Self.card.height + Self.headerGap,
-               width: size.width - Self.padding * 2, height: Self.headerHeight)
+        // Un panneau vide garde la place d'une carte, pour le message « aucun fichier ».
+        let cards = CGFloat(max(count, 1)) * pitch - Self.spacing
+        return CGRect(x: Self.padding, y: Self.padding + cards + Self.headerGap,
+                      width: card.width, height: Self.headerHeight)
     }
 
     public var folderButtonFrame: CGRect {
         let header = headerFrame
-        return CGRect(x: header.maxX - Self.folderButtonWidth, y: header.minY,
-                      width: Self.folderButtonWidth, height: header.height)
+        return CGRect(x: header.maxX - 28, y: header.minY - 2, width: 28, height: header.height + 4)
     }
 
     public func hit(at point: CGPoint) -> StripHit? {
@@ -72,10 +74,11 @@ public struct StripLayout: Equatable {
         return nil
     }
 
-    /// Nombre de fichiers affichables sur un écran de cette largeur.
-    public static func filesFitting(screenWidth: CGFloat) -> Int {
-        let usable = screenWidth * 0.9 - padding * 2 + spacing
-        return max(3, min(maxFiles, Int(usable / (card.width + spacing))))
+    /// Nombre de fichiers affichables sur un écran de cette hauteur, sans dépasser `wanted`.
+    public static func filesFitting(screenHeight: CGFloat, card: CGSize, captions: Bool, wanted: Int) -> Int {
+        let usable = screenHeight * 0.88 - padding * 2 - headerHeight - headerGap + spacing
+        let fitting = Int(usable / pitch(card: card, captions: captions))
+        return max(1, min(wanted, fitting, maxFiles))
     }
 
     /// Coin bas gauche du panneau : centré sur l'ancrage, borné pour rester dans l'écran.
@@ -116,20 +119,25 @@ public enum DockAnchor {
     }
 }
 
-/// Où afficher l'aperçu en grand : au-dessus du panneau, centré sur lui.
+/// Où afficher l'aperçu en grand : à côté du panneau, du côté le plus large.
 public enum PreviewPlacement {
     public static let margin: CGFloat = 24
     public static let gap: CGFloat = 16
+    /// Part de la place disponible que l'aperçu peut occuper : moyen, grand, maximum.
+    public static let fractions: [CGFloat] = [0.5, 0.75, 1]
 
     /// `natural` : taille réelle de l'image en points. Renvoie nil si la place manque.
-    public static func frame(natural: CGSize, panel: CGRect, visible: CGRect) -> CGRect? {
-        let inner = visible.insetBy(dx: margin, dy: 0)
-        let area = CGRect(x: inner.minX, y: panel.maxY + gap, width: inner.width,
-                          height: visible.maxY - margin - panel.maxY - gap)
+    public static func frame(natural: CGSize, panel: CGRect, visible: CGRect, fraction: CGFloat = 1) -> CGRect? {
+        let inner = visible.insetBy(dx: margin, dy: margin)
+        let left = CGRect(x: inner.minX, y: inner.minY, width: panel.minX - gap - inner.minX, height: inner.height)
+        let right = CGRect(x: panel.maxX + gap, y: inner.minY, width: inner.maxX - panel.maxX - gap, height: inner.height)
+        let onLeft = left.width >= right.width
+        let area = onLeft ? left : right
         guard area.width >= 160, area.height >= 160 else { return nil }
-        var frame = Geometry.fitted(natural, in: area, upscale: false)
-        // Centré sur le panneau plutôt que sur l'écran, sans sortir de l'écran.
-        frame.origin.x = max(area.minX, min(panel.midX - frame.width / 2, area.maxX - frame.width))
-        return frame.integral
+        let limit = CGRect(x: 0, y: 0, width: area.width * fraction, height: area.height * fraction)
+        let size = Geometry.fitted(natural, in: limit, upscale: false).size
+        // Collé au panneau, centré en hauteur.
+        let x = onLeft ? area.maxX - size.width : area.minX
+        return CGRect(x: x, y: area.midY - size.height / 2, width: size.width, height: size.height).integral
     }
 }

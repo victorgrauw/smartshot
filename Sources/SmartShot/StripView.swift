@@ -1,13 +1,14 @@
 import AppKit
 import SmartShotCore
 
-/// Le contenu du panneau : en-tête, rangée de cartes, suivi de la souris et glisser-déposer.
+/// Le contenu du panneau : en-tête, colonne de cartes, suivi de la souris et glisser-déposer.
 /// Il se dessine par-dessus le fond translucide du panneau.
 final class StripView: NSView, NSDraggingSource {
     var items: [FanItem] = [] { didSet { relayout() } }
     var title = "" { didSet { needsDisplay = true } }
     var icon: NSImage? { didSet { needsDisplay = true } }
     var showsNames = false { didSet { relayout() } }
+    var cardSize = StripLayout.cardSizes[1] { didSet { relayout() } }
     /// Bouton « Ouvrir dans le Finder » (absent quand on montre une capture seule).
     var showsFolderButton = true { didSet { relayout() } }
 
@@ -39,8 +40,12 @@ final class StripView: NSView, NSDraggingSource {
     private func relayout() {
         // Un fichier qui n'est pas une image ne se reconnaît qu'à son nom : on l'affiche toujours.
         let captions = showsNames || items.contains { !$0.isImage }
-        layout = StripLayout(count: items.count, captions: captions, folderButton: showsFolderButton)
+        layout = StripLayout(count: items.count, card: cardSize, captions: captions, folderButton: showsFolderButton)
         setFrameSize(layout.size)
+        removeAllToolTips()
+        if layout.folderButton {
+            addToolTip(layout.folderButtonFrame, owner: "Ouvrir dans le Finder" as NSString, userData: nil)
+        }
         needsDisplay = true
     }
 
@@ -125,7 +130,7 @@ final class StripView: NSView, NSDraggingSource {
         drawHeader()
 
         if items.isEmpty {
-            let empty = NSAttributedString(string: "Aucun fichier dans ce dossier", attributes: [
+            let empty = NSAttributedString(string: "Aucun fichier", attributes: [
                 .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white.withAlphaComponent(0.55),
             ])
             let area = layout.cardFrame(0)
@@ -176,26 +181,33 @@ final class StripView: NSView, NSDraggingSource {
         var x = header.minX + 2
         if let icon = icon {
             icon.draw(in: NSRect(x: x, y: header.midY - 11, width: 22, height: 22))
-            x += 30
+            x += 29
         }
+        let right = layout.folderButton ? layout.folderButtonFrame.minX - 4 : header.maxX
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
         let titleText = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
+            .paragraphStyle: paragraph,
         ])
-        titleText.draw(at: NSPoint(x: x, y: header.midY - titleText.size().height / 2))
+        let height = titleText.size().height
+        titleText.draw(in: NSRect(x: x, y: header.midY - height / 2, width: max(0, right - x), height: height))
 
         guard layout.folderButton else { return }
+        // Bouton « Ouvrir dans le Finder » : une icône de dossier, le panneau étant étroit.
         let button = layout.folderButtonFrame
         let hovered = hit == .folderButton
         if hovered {
-            NSColor.white.withAlphaComponent(0.16).setFill()
-            NSBezierPath(roundedRect: button, xRadius: 8, yRadius: 8).fill()
+            NSColor.white.withAlphaComponent(0.18).setFill()
+            NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7).fill()
         }
-        let label = NSAttributedString(string: "Ouvrir dans le Finder  ↗", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(hovered ? 1 : 0.7),
-        ])
-        let size = label.size()
-        label.draw(at: NSPoint(x: button.maxX - size.width - 10, y: button.midY - size.height / 2))
+        let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: "Ouvrir dans le Finder")?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium)
+                .applying(.init(paletteColors: [.white.withAlphaComponent(hovered ? 1 : 0.7)])))
+        if let symbol = symbol {
+            symbol.draw(in: NSRect(x: button.midX - symbol.size.width / 2, y: button.midY - symbol.size.height / 2,
+                                   width: symbol.size.width, height: symbol.size.height))
+        }
     }
 }
 

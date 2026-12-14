@@ -78,3 +78,6 @@ Chaque étape se termine par une app installée dans `/Applications`, testée pa
 40. **Plusieurs dossiers** : un document `.smartshot` par dossier, ajouté depuis les réglages, icône modifiable par document (`NSWorkspace.setIcon`). Vignettes Coup d'œil pour les fichiers non-image. La capture seule ne concerne que le dossier où macOS envoie les captures.
 41. **Dossiers protégés** : `scripts/make-cert.sh` crée un certificat local ; `build.sh` s'en sert s'il existe. L'archive publiée reste en signature ad hoc.
 42. **Publication** : `scripts/release.sh` et `get.sh` prêts, dépôt git local. Restent à faire avec l'accord de Victor : créer le dépôt GitHub `victorgrauw/smartshot`, pousser, publier la version.
+43. **Colonne, pas rangée** (précision de Victor) : les cartes restent en vertical comme dans l'éventail, la plus récente en bas, dans le panneau à bordure. L'aperçu en grand revient à côté du panneau.
+44. **Réglages d'affichage** : taille des cartes (petite, moyenne, grande), nombre de fichiers affichés (1 à 15, réduit si l'écran est trop petit), taille de l'aperçu au survol (moyen, grand, maximum).
+45. **Publication** : en attente du feu vert de Victor, quand il jugera l'app terminée.

@@ -1,4 +1,5 @@
 import AppKit
+import SmartShotCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,6 +11,9 @@ final class SettingsModel: ObservableObject {
     @Published var elsewhere = false
     @Published var instant = false
     @Published var showNames = false
+    @Published var cardSize = 1
+    @Published var fileCount = 8
+    @Published var previewSize = 2
     @Published var loginItem = false
     @Published var message: String?
     /// Change à chaque modification d'icône, pour forcer le rafraîchissement des lignes.
@@ -30,6 +34,9 @@ final class SettingsModel: ObservableObject {
         elsewhere = ScreenCapturePrefs.goesElsewhere
         instant = UserDefaults.standard.bool(forKey: Prefs.instant)
         showNames = UserDefaults.standard.bool(forKey: Prefs.showNames)
+        cardSize = Prefs.cardSizeIndex
+        fileCount = Prefs.wantedFileCount
+        previewSize = Prefs.previewSizeIndex
         loginItem = LoginItem.isEnabled
     }
 
@@ -119,6 +126,11 @@ final class SettingsModel: ObservableObject {
         refresh()
     }
 
+    func set(_ value: Int, forKey key: String) {
+        UserDefaults.standard.set(value, forKey: key)
+        refresh()
+    }
+
     func setLoginItem(_ on: Bool) {
         message = LoginItem.setEnabled(on)
         refresh()
@@ -184,6 +196,26 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             section("Affichage") {
+                Picker("Taille des cartes", selection: Binding(
+                    get: { model.cardSize }, set: { model.set($0, forKey: Prefs.cardSize) })) {
+                    Text("Petite").tag(0)
+                    Text("Moyenne").tag(1)
+                    Text("Grande").tag(2)
+                }
+                .pickerStyle(.segmented)
+                Stepper(value: Binding(get: { model.fileCount }, set: { model.set($0, forKey: Prefs.fileCount) }),
+                        in: 1...StripLayout.maxFiles) {
+                    Text("Nombre de fichiers affichés : \(model.fileCount)")
+                }
+                Text("Si l'écran n'est pas assez haut, le panneau en affiche moins.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Picker("Taille de l'aperçu au survol", selection: Binding(
+                    get: { model.previewSize }, set: { model.set($0, forKey: Prefs.previewSize) })) {
+                    Text("Moyen").tag(0)
+                    Text("Grand").tag(1)
+                    Text("Maximum").tag(2)
+                }
+                .pickerStyle(.segmented)
                 Toggle("Afficher le nom des fichiers", isOn: Binding(
                     get: { model.showNames }, set: { model.setShowNames($0) }))
                 Text("Le nom reste toujours affiché pour les fichiers qui ne sont pas des images.")

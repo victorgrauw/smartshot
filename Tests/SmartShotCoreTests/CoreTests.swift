@@ -47,34 +47,41 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(layout.hit(at: CGPoint(x: layout.cardFrame(3).midX, y: layout.cardFrame(3).midY)) == .card(3))
     #expect(layout.hit(at: CGPoint(x: layout.folderButtonFrame.midX, y: layout.folderButtonFrame.midY)) == .folderButton)
     #expect(layout.hit(at: CGPoint(x: 2, y: 2)) == nil)
-    #expect(layout.cardFrame(3).maxX <= layout.size.width - StripLayout.padding)
-    // La plus récente (indice 0) est à gauche.
-    #expect(layout.cardFrame(0).minX < layout.cardFrame(1).minX)
+    // Colonne : la plus récente (indice 0) en bas, l'en-tête au-dessus de la plus ancienne.
+    #expect(layout.cardFrame(0).minY < layout.cardFrame(1).minY)
+    #expect(layout.cardFrame(0).minX == layout.cardFrame(3).minX)
+    #expect(layout.headerFrame.minY >= layout.cardFrame(3).maxY)
+    #expect(layout.size.width == layout.card.width + StripLayout.padding * 2)
 }
 
-@Test func panneauSansBoutonNiCartes() {
+@Test func panneauSansBoutonVideOuAvecNoms() {
     let single = StripLayout(count: 1, captions: false, folderButton: false)
-    #expect(single.size.width == StripLayout.card.width + StripLayout.padding * 2)
     #expect(single.hit(at: CGPoint(x: single.folderButtonFrame.midX, y: single.folderButtonFrame.midY)) == nil)
     let empty = StripLayout(count: 0, captions: false, folderButton: true)
-    #expect(empty.size.width >= 330)
+    #expect(empty.size.height == single.size.height)
     let named = StripLayout(count: 2, captions: true, folderButton: true)
-    #expect(named.size.height == StripLayout(count: 2, captions: false, folderButton: true).size.height + StripLayout.captionHeight)
-    #expect(named.captionFrame(0).maxY <= named.cardFrame(0).minY)
+    let plain = StripLayout(count: 2, captions: false, folderButton: true)
+    #expect(named.size.height == plain.size.height + StripLayout.captionHeight * 2)
+    #expect(named.captionFrame(1).maxY <= named.cardFrame(1).minY + 2)
+    #expect(named.captionFrame(1).minY >= named.cardFrame(0).maxY)
+    let large = StripLayout(count: 2, card: StripLayout.cardSizes[2], captions: false, folderButton: true)
+    #expect(large.size.width > plain.size.width)
 }
 
-@Test func nombreDeFichiersSelonLEcran() {
-    #expect(StripLayout.filesFitting(screenWidth: 1920) == 9)
-    #expect(StripLayout.filesFitting(screenWidth: 1512) == 7)
-    #expect(StripLayout.filesFitting(screenWidth: 5000) == 10)
-    #expect(StripLayout.filesFitting(screenWidth: 400) == 3)
+@Test func nombreDeFichiersSelonLEcranEtLeReglage() {
+    let medium = StripLayout.cardSizes[1]
+    #expect(StripLayout.filesFitting(screenHeight: 1080, card: medium, captions: false, wanted: 15) == 7)
+    #expect(StripLayout.filesFitting(screenHeight: 1080, card: medium, captions: false, wanted: 5) == 5)
+    #expect(StripLayout.filesFitting(screenHeight: 1080, card: StripLayout.cardSizes[0], captions: false, wanted: 15) == 9)
+    #expect(StripLayout.filesFitting(screenHeight: 5000, card: medium, captions: false, wanted: 99) == StripLayout.maxFiles)
+    #expect(StripLayout.filesFitting(screenHeight: 100, card: medium, captions: false, wanted: 8) == 1)
 }
 
 @Test func panneauCentreEtBorne() {
     let layout = StripLayout(count: 5, captions: false, folderButton: true)
     let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
     #expect(layout.origin(anchor: CGPoint(x: 1000, y: 70), screen: screen).x == 1000 - layout.size.width / 2)
-    #expect(layout.origin(anchor: CGPoint(x: 1900, y: 70), screen: screen).x == 1920 - layout.size.width - 8)
+    #expect(layout.origin(anchor: CGPoint(x: 1915, y: 70), screen: screen).x == 1920 - layout.size.width - 8)
     #expect(layout.origin(anchor: CGPoint(x: 5, y: 70), screen: screen).x == 8)
 }
 
@@ -87,16 +94,21 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(DockAnchor.resolve(mouse: CGPoint(x: 300, y: 600), screen: screen, tileSize: 46, last: nil).x == 960)
 }
 
-@Test func apercuAuDessusDuPanneau() throws {
+@Test func apercuACoteDuPanneau() throws {
     let visible = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-    let panel = CGRect(x: 900, y: 70, width: 900, height: 190)
-    let frame = try #require(PreviewPlacement.frame(natural: CGSize(width: 3000, height: 2000), panel: panel, visible: visible))
-    #expect(frame.minY >= panel.maxY + PreviewPlacement.gap - 1)
-    #expect(frame.maxY <= visible.maxY - PreviewPlacement.margin + 1)
-    #expect(frame.maxX <= visible.maxX - PreviewPlacement.margin + 1)
+    let panel = CGRect(x: 1300, y: 70, width: 204, height: 900)
+    let big = CGSize(width: 3000, height: 2000)
+    let frame = try #require(PreviewPlacement.frame(natural: big, panel: panel, visible: visible))
+    #expect(frame.maxX <= panel.minX - PreviewPlacement.gap + 1) // côté le plus large : à gauche
+    #expect(frame.minX >= PreviewPlacement.margin - 1)
+    let half = try #require(PreviewPlacement.frame(natural: big, panel: panel, visible: visible, fraction: 0.5))
+    #expect(abs(half.width - frame.width / 2) <= 2)
+    #expect(abs(half.maxX - frame.maxX) <= 1) // toujours collé au panneau
     let small = try #require(PreviewPlacement.frame(natural: CGSize(width: 200, height: 100), panel: panel, visible: visible))
     #expect(small.width == 200) // jamais agrandie
-    #expect(abs(small.midX - panel.midX) <= 1) // centrée sur le panneau
-    #expect(PreviewPlacement.frame(natural: CGSize(width: 200, height: 100), panel: panel,
-                                   visible: CGRect(x: 0, y: 0, width: 1920, height: 380)) == nil)
+    let leftPanel = CGRect(x: 100, y: 70, width: 204, height: 900)
+    let right = try #require(PreviewPlacement.frame(natural: big, panel: leftPanel, visible: visible))
+    #expect(right.minX >= leftPanel.maxX + PreviewPlacement.gap - 1)
+    #expect(PreviewPlacement.frame(natural: big, panel: CGRect(x: 100, y: 0, width: 204, height: 500),
+                                   visible: CGRect(x: 0, y: 0, width: 500, height: 600)) == nil)
 }

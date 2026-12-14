@@ -39,6 +39,14 @@ final class StripController {
         return size > 0 ? CGFloat(size) : 48
     }
 
+    /// Nombre de fichiers à montrer : celui des réglages, réduit si l'écran n'est pas assez haut.
+    private func fileCount(on screen: NSScreen, store: FolderStore) -> Int {
+        let captions = UserDefaults.standard.bool(forKey: Prefs.showNames) || store.items.contains { !$0.isImage }
+        return StripLayout.filesFitting(screenHeight: screen.frame.height - DockAnchor.band(tileSize: tileSize),
+                                        card: StripLayout.cardSizes[Prefs.cardSizeIndex], captions: captions,
+                                        wanted: Prefs.wantedFileCount)
+    }
+
     // MARK: Clic sur une icône du Dock
 
     func handleDockClick(document: FolderDoc, store: FolderStore) {
@@ -60,8 +68,7 @@ final class StripController {
         let anchor = DockAnchor.resolve(mouse: mouse, screen: screen.frame, tileSize: tileSize, last: last)
         saveAnchor(anchor, document.name)
         store.refresh()
-        let count = StripLayout.filesFitting(screenWidth: screen.frame.width)
-        show(items: Array(store.items.prefix(count)), title: document.name, icon: document.icon,
+        show(items: Array(store.items.prefix(fileCount(on: screen, store: store))), title: document.name, icon: document.icon,
              mode: .list, store: store, anchor: anchor, screen: screen)
     }
 
@@ -81,7 +88,7 @@ final class StripController {
             anchor = NSPoint(x: main.frame.maxX - 120, y: 0)
         }
         anchor.y = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
-        show(items: [item], title: "Nouvelle capture", icon: document.icon,
+        show(items: [item], title: document.name, icon: document.icon,
              mode: .instant, store: store, anchor: anchor, screen: screen)
         scheduleInstantClose(after: 6)
     }
@@ -110,6 +117,7 @@ final class StripController {
         strip.title = title
         strip.icon = icon
         strip.showsNames = UserDefaults.standard.bool(forKey: Prefs.showNames)
+        strip.cardSize = StripLayout.cardSizes[Prefs.cardSizeIndex]
         strip.showsFolderButton = mode == .list
         strip.items = items
         let frame = NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size)
@@ -165,7 +173,7 @@ final class StripController {
     func storeChanged(_ changed: FolderStore) {
         guard mode == .list, changed === store, let strip = view, let panel = panel, let screen = screen,
               !isDragging else { return }
-        let count = StripLayout.filesFitting(screenWidth: screen.frame.width)
+        let count = fileCount(on: screen, store: changed)
         hidePreview()
         let anchor = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
         strip.items = Array(changed.items.prefix(count))
@@ -237,7 +245,8 @@ final class StripController {
         let pixels = Thumbnailer.pixelSize(item.url) ?? item.image.size
         let scale = screen.backingScaleFactor
         let natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
-        guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame) else {
+        guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
+                                                 fraction: PreviewPlacement.fractions[Prefs.previewSizeIndex]) else {
             hidePreview()
             return
         }

@@ -6,6 +6,27 @@ enum Prefs {
     static let instant = "captureInstantanee"
     static let welcomed = "accueilVu"
     static let showNames = "afficherNoms"
+    static let cardSize = "tailleCartes"
+    static let fileCount = "nombreFichiers"
+    static let previewSize = "tailleApercu"
+
+    /// Taille des cartes : 0 petite, 1 moyenne, 2 grande.
+    static var cardSizeIndex: Int {
+        let value = UserDefaults.standard.object(forKey: cardSize) as? Int ?? 1
+        return min(max(value, 0), StripLayout.cardSizes.count - 1)
+    }
+
+    /// Nombre de fichiers voulu dans le panneau (réduit si l'écran est trop petit).
+    static var wantedFileCount: Int {
+        let value = UserDefaults.standard.object(forKey: fileCount) as? Int ?? 8
+        return min(max(value, 1), StripLayout.maxFiles)
+    }
+
+    /// Taille de l'aperçu au survol : 0 moyen, 1 grand, 2 maximum.
+    static var previewSizeIndex: Int {
+        let value = UserDefaults.standard.object(forKey: previewSize) as? Int ?? 2
+        return min(max(value, 0), PreviewPlacement.fractions.count - 1)
+    }
     static let oldLocation = "ancienEmplacement"
     static let oldThumbnail = "ancienneVignette"
 }
