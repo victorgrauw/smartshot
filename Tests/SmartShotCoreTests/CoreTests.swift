@@ -72,11 +72,13 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
 
 @Test func nombreDeFichiersSelonLEcranEtLeReglage() {
     let medium = StripLayout.cardSizes[1]
-    #expect(StripLayout.filesFitting(screenHeight: 1080, card: medium, captions: false, wanted: 15) == 7)
-    #expect(StripLayout.filesFitting(screenHeight: 1080, card: medium, captions: false, wanted: 5) == 5)
-    #expect(StripLayout.filesFitting(screenHeight: 1080, card: StripLayout.cardSizes[0], captions: false, wanted: 15) == 9)
-    #expect(StripLayout.filesFitting(screenHeight: 5000, card: medium, captions: false, wanted: 99) == StripLayout.maxFiles)
-    #expect(StripLayout.filesFitting(screenHeight: 100, card: medium, captions: false, wanted: 8) == 1)
+    #expect(StripLayout.filesFitting(height: 973, card: medium, captions: false, wanted: 15) == 7)
+    #expect(StripLayout.filesFitting(height: 973, card: medium, captions: false, wanted: 5) == 5)
+    #expect(StripLayout.filesFitting(height: 973, card: StripLayout.cardSizes[0], captions: false, wanted: 15) == 9)
+    #expect(StripLayout.filesFitting(height: 5000, card: medium, captions: false, wanted: 99) == StripLayout.maxFiles)
+    #expect(StripLayout.filesFitting(height: 100, card: medium, captions: false, wanted: 8) == 1)
+    // Le panneau obtenu tient dans la hauteur donnée.
+    #expect(StripLayout(count: 7, card: medium, captions: false, folderButton: true).size.height <= 973)
 }
 
 @Test func panneauCentreEtBorne() {

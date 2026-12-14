@@ -81,9 +81,10 @@ public struct StripLayout: Equatable {
         return nil
     }
 
-    /// Nombre de fichiers affichables sur un écran de cette hauteur, sans dépasser `wanted`.
-    public static func filesFitting(screenHeight: CGFloat, card: CGSize, captions: Bool, wanted: Int) -> Int {
-        let usable = screenHeight * 0.88 - padding * 2 - headerHeight - headerGap + spacing
+    /// Nombre de fichiers affichables dans cette hauteur (du haut du Dock au haut de l'écran),
+    /// sans dépasser `wanted`.
+    public static func filesFitting(height: CGFloat, card: CGSize, captions: Bool, wanted: Int) -> Int {
+        let usable = height - padding * 2 - headerHeight - headerGap + spacing
         let fitting = Int(usable / pitch(card: card, captions: captions))
         return max(1, min(wanted, fitting, maxFiles))
     }

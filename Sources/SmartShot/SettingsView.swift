@@ -12,7 +12,7 @@ final class SettingsModel: ObservableObject {
     @Published var instant = false
     @Published var showNames = false
     @Published var cardSize = 1
-    @Published var fileCount = 8
+    @Published var fileCount = StripLayout.maxFiles
     @Published var previewSize = 2
     @Published var loginItem = false
     @Published var message: String?
@@ -207,7 +207,7 @@ struct SettingsView: View {
                         in: 1...StripLayout.maxFiles) {
                     Text("Nombre de fichiers affichés : \(model.fileCount)")
                 }
-                Text("Si l'écran n'est pas assez haut, le panneau en affiche moins.")
+                Text("Le panneau en affiche autant que la hauteur de l'écran le permet, sans dépasser ce nombre.")
                     .font(.callout).foregroundStyle(.secondary)
                 Picker("Taille de l'aperçu au survol", selection: Binding(
                     get: { model.previewSize }, set: { model.set($0, forKey: Prefs.previewSize) })) {

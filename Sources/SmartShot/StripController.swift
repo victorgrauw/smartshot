@@ -42,10 +42,12 @@ final class StripController {
         return size > 0 ? CGFloat(size) : 48
     }
 
-    /// Nombre de fichiers à montrer : celui des réglages, réduit si l'écran n'est pas assez haut.
+    /// Nombre de fichiers à montrer : celui des réglages, réduit à ce que la hauteur de l'écran permet.
     private func fileCount(on screen: NSScreen, store: FolderStore) -> Int {
         let captions = UserDefaults.standard.bool(forKey: Prefs.showNames) || store.items.contains { !$0.isImage }
-        return StripLayout.filesFitting(screenHeight: screen.frame.height - DockAnchor.band(tileSize: tileSize),
+        // Du haut du Dock jusque sous la barre de menus, avec une petite marge.
+        let bottom = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
+        return StripLayout.filesFitting(height: screen.visibleFrame.maxY - bottom - 12,
                                         card: StripLayout.cardSizes[Prefs.cardSizeIndex], captions: captions,
                                         wanted: Prefs.wantedFileCount)
     }

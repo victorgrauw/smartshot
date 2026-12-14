@@ -16,9 +16,10 @@ enum Prefs {
         return min(max(value, 0), StripLayout.cardSizes.count - 1)
     }
 
-    /// Nombre de fichiers voulu dans le panneau (réduit si l'écran est trop petit).
+    /// Nombre de fichiers voulu dans le panneau. Par défaut le maximum : le panneau prend alors
+    /// toute la hauteur de l'écran, et en montre moins si l'écran est trop petit.
     static var wantedFileCount: Int {
-        let value = UserDefaults.standard.object(forKey: fileCount) as? Int ?? 8
+        let value = UserDefaults.standard.object(forKey: fileCount) as? Int ?? StripLayout.maxFiles
         return min(max(value, 1), StripLayout.maxFiles)
     }
 
