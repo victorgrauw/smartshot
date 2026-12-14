@@ -10,12 +10,12 @@ final class SettingsModel: ObservableObject {
     @Published var canRestore = false
     @Published var elsewhere = false
     @Published var instant = false
-    @Published var showNames = false
-    @Published var cardSize = 1
-    @Published var fileCount = StripLayout.maxFiles
-    @Published var previewSize = 2
     @Published var loginItem = false
     @Published var message: String?
+    /// Réglages d'affichage par défaut.
+    @Published var defaults = DisplaySettings()
+    /// Réglages propres à certains dossiers, par nom de document.
+    @Published var custom: [String: DisplaySettings] = [:]
     /// Change à chaque modification d'icône, pour forcer le rafraîchissement des lignes.
     @Published var iconVersion = 0
 
@@ -33,11 +33,26 @@ final class SettingsModel: ObservableObject {
         canRestore = ScreenCapturePrefs.canRestoreLocation
         elsewhere = ScreenCapturePrefs.goesElsewhere
         instant = UserDefaults.standard.bool(forKey: Prefs.instant)
-        showNames = UserDefaults.standard.bool(forKey: Prefs.showNames)
-        cardSize = Prefs.cardSizeIndex
-        fileCount = Prefs.wantedFileCount
-        previewSize = Prefs.previewSizeIndex
         loginItem = LoginItem.isEnabled
+        defaults = DisplaySettings.defaults
+        var custom: [String: DisplaySettings] = [:]
+        for document in documents {
+            custom[document.name] = DisplaySettings.custom(for: document.name)
+        }
+        self.custom = custom
+    }
+
+    // MARK: Affichage
+
+    func setDefaults(_ settings: DisplaySettings) {
+        DisplaySettings.defaults = settings
+        defaults = settings
+    }
+
+    /// nil : le dossier suit de nouveau les réglages par défaut.
+    func setCustom(_ settings: DisplaySettings?, for document: FolderDoc) {
+        DisplaySettings.setCustom(settings, for: document.name)
+        custom[document.name] = settings
     }
 
     // MARK: Dossiers
@@ -50,10 +65,9 @@ final class SettingsModel: ObservableObject {
         panel.prompt = "Ajouter"
         panel.message = "Choisissez le dossier à afficher depuis le Dock."
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        if let document = library.add(folder: folder) {
+        if library.add(folder: folder) != nil {
             message = nil
             refresh()
-            reveal(document)
         } else {
             message = "Impossible de créer l'icône de ce dossier."
         }
@@ -78,7 +92,7 @@ final class SettingsModel: ObservableObject {
 
     private func setIcon(_ image: NSImage?, for document: FolderDoc) {
         if NSWorkspace.shared.setIcon(image, forFile: document.url.path, options: []) {
-            message = "Icône changée. Si le Dock garde l'ancienne, retirez l'icône du Dock puis glissez-la de nouveau."
+            message = "Icône changée. Si le Dock garde l'ancienne, retirez l'icône du Dock puis ajoutez-la de nouveau."
         } else {
             message = "Impossible de changer l'icône."
         }
@@ -87,6 +101,7 @@ final class SettingsModel: ObservableObject {
 
     func remove(_ document: FolderDoc) {
         library.remove(document)
+        DisplaySettings.setCustom(nil, for: document.name)
         message = "« \(document.name) » est dans la corbeille. Retirez aussi son icône du Dock en la glissant hors du Dock."
         refresh()
     }
@@ -121,122 +136,205 @@ final class SettingsModel: ObservableObject {
         refresh()
     }
 
-    func setShowNames(_ on: Bool) {
-        UserDefaults.standard.set(on, forKey: Prefs.showNames)
-        refresh()
-    }
-
-    func set(_ value: Int, forKey key: String) {
-        UserDefaults.standard.set(value, forKey: key)
-        refresh()
-    }
-
     func setLoginItem(_ on: Bool) {
         message = LoginItem.setEnabled(on)
         refresh()
     }
 }
 
+/// Les quatre réglages d'affichage, pour les réglages par défaut comme pour un dossier.
+struct DisplayControls: View {
+    @Binding var settings: DisplaySettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Afficher le nom des fichiers", isOn: $settings.showNames)
+            Picker("Taille des cartes", selection: $settings.cardSize) {
+                Text("Petite").tag(0)
+                Text("Moyenne").tag(1)
+                Text("Grande").tag(2)
+            }
+            .pickerStyle(.segmented)
+            Stepper(value: $settings.fileCount, in: 1...StripLayout.maxFiles) {
+                Text("Nombre de fichiers affichés : \(settings.fileCount) au plus")
+            }
+            Picker("Taille de l'aperçu au survol", selection: $settings.previewSize) {
+                Text("Moyen").tag(0)
+                Text("Grand").tag(1)
+                Text("Maximum").tag(2)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// L'icône d'un dossier, que l'on peut glisser telle quelle dans le Dock.
+struct DraggableIcon: View {
+    let document: FolderDoc
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: document.icon).resizable().frame(width: size, height: size)
+            .onDrag { NSItemProvider(object: document.url as NSURL) } preview: {
+                Image(nsImage: document.icon).resizable().frame(width: 64, height: 64)
+            }
+            .help("Glissez cette icône dans le Dock, à droite du trait de séparation")
+    }
+}
+
+/// La fenêtre « Ajouter au Dock » : une grande icône à glisser.
+struct AddToDockSheet: View {
+    let document: FolderDoc
+    let reveal: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Ajouter « \(document.name) » au Dock").font(.headline)
+            HStack(spacing: 20) {
+                DraggableIcon(document: document, size: 96)
+                Image(systemName: "arrow.right").font(.title).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Glissez l'icône de gauche jusque dans le Dock.").fontWeight(.medium)
+                    Text("Déposez-la à droite du trait de séparation, près de la Corbeille : c'est là que le Dock accepte les fichiers.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Montrer le fichier dans le Finder") { reveal() }
+                    .buttonStyle(.link)
+                    .help("Autre moyen : glisser le fichier depuis le Finder")
+                Spacer()
+                Button("Terminé") { close() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 460)
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
+    @State private var expanded: Set<String> = []
+    @State private var addingToDock: FolderDoc?
 
     private func tilde(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            section("Dossiers") {
-                Text("Chaque dossier a son icône. Glissez-la dans le Dock, à droite du trait de séparation : un clic dessus affiche les derniers fichiers du dossier.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(model.documents) { document in
-                    HStack(spacing: 10) {
-                        Image(nsImage: document.icon).resizable().frame(width: 32, height: 32)
-                            .id("\(document.id)-\(model.iconVersion)")
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(document.name).fontWeight(.medium)
-                            Text(tilde(document.folder)).font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                        }
-                        Spacer()
-                        Button("Montrer") { model.reveal(document) }
-                            .help("Montre l'icône dans le Finder, pour la glisser dans le Dock")
-                        Menu("Icône") {
-                            Button("Choisir une image…") { model.chooseIcon(for: document) }
-                            Button("Icône par défaut") { model.resetIcon(for: document) }
-                        }
-                        .fixedSize()
-                        Button(role: .destructive) { model.remove(document) } label: { Image(systemName: "trash") }
-                            .help("Retirer ce dossier de SmartShot (ses fichiers ne sont pas touchés)")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                section("Dossiers") {
+                    Text("Chaque dossier a son icône à poser dans le Dock : un clic dessus affiche ses derniers fichiers.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(model.documents) { document in
+                        folderRow(document)
                     }
+                    Button("Ajouter un dossier…") { model.addFolder() }
                 }
-                Button("Ajouter un dossier…") { model.addFolder() }
-            }
-            section("Captures d'écran de macOS") {
-                if model.capturesHere {
-                    Label("Elles arrivent dans \(tilde(model.captureFolder)).", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    if model.canRestore {
-                        Button("Rétablir l'ancien emplacement") { model.restoreLocation() }
-                    }
-                } else {
-                    Label("Elles vont ailleurs pour l'instant.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Button("Les envoyer dans \(tilde(model.captureFolder))") { model.sendCapturesHere() }
-                }
-                if model.elsewhere {
-                    Label("macOS est réglé pour envoyer les captures vers le presse-papiers ou une app, pas dans un fichier. Changez-le avec ⇧⌘5 > Options.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                section("Réglages par défaut") {
+                    Text("Ils s'appliquent à tous les dossiers qui n'ont pas leurs propres réglages.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    DisplayControls(settings: Binding(get: { model.defaults }, set: { model.setDefaults($0) }))
+                    Text("Le panneau affiche autant de fichiers que la hauteur de l'écran le permet. Le nom reste toujours affiché pour les fichiers qui ne sont pas des images.")
+                        .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Toggle("Afficher chaque nouvelle capture au-dessus de l'icône", isOn: Binding(
-                    get: { model.instant }, set: { model.setInstant($0) }))
-                Text("Elle reste quelques secondes, prête à être glissée. La vignette flottante de macOS est coupée : elle retarde le fichier d'environ 5 secondes.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            section("Affichage") {
-                Picker("Taille des cartes", selection: Binding(
-                    get: { model.cardSize }, set: { model.set($0, forKey: Prefs.cardSize) })) {
-                    Text("Petite").tag(0)
-                    Text("Moyenne").tag(1)
-                    Text("Grande").tag(2)
+                section("Captures d'écran de macOS") {
+                    if model.capturesHere {
+                        Label("Elles arrivent dans \(tilde(model.captureFolder)).", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        if model.canRestore {
+                            Button("Rétablir l'ancien emplacement") { model.restoreLocation() }
+                        }
+                    } else {
+                        Label("Elles vont ailleurs pour l'instant.", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Button("Les envoyer dans \(tilde(model.captureFolder))") { model.sendCapturesHere() }
+                    }
+                    if model.elsewhere {
+                        Label("macOS est réglé pour envoyer les captures vers le presse-papiers ou une app, pas dans un fichier. Changez-le avec ⇧⌘5 > Options.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Toggle("Afficher chaque nouvelle capture au-dessus de l'icône", isOn: Binding(
+                        get: { model.instant }, set: { model.setInstant($0) }))
+                    Text("Elle reste quelques secondes, prête à être glissée. La vignette flottante de macOS est coupée : elle retarde le fichier d'environ 5 secondes.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .pickerStyle(.segmented)
-                Stepper(value: Binding(get: { model.fileCount }, set: { model.set($0, forKey: Prefs.fileCount) }),
-                        in: 1...StripLayout.maxFiles) {
-                    Text("Nombre de fichiers affichés : \(model.fileCount)")
+                section("Général") {
+                    Toggle("Ouvrir SmartShot à l'ouverture de session", isOn: Binding(
+                        get: { model.loginItem }, set: { model.setLoginItem($0) }))
                 }
-                Text("Le panneau en affiche autant que la hauteur de l'écran le permet, sans dépasser ce nombre.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Picker("Taille de l'aperçu au survol", selection: Binding(
-                    get: { model.previewSize }, set: { model.set($0, forKey: Prefs.previewSize) })) {
-                    Text("Moyen").tag(0)
-                    Text("Grand").tag(1)
-                    Text("Maximum").tag(2)
+                if let message = model.message {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .pickerStyle(.segmented)
-                Toggle("Afficher le nom des fichiers", isOn: Binding(
-                    get: { model.showNames }, set: { model.setShowNames($0) }))
-                Text("Le nom reste toujours affiché pour les fichiers qui ne sont pas des images.")
-                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Quitter SmartShot") { NSApp.terminate(nil) }
+                }
             }
-            section("Général") {
-                Toggle("Ouvrir SmartShot à l'ouverture de session", isOn: Binding(
-                    get: { model.loginItem }, set: { model.setLoginItem($0) }))
-            }
-            if let message = model.message {
-                Text(message).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
+            .padding(22)
+        }
+        .frame(width: 560, height: 680)
+        .onAppear { model.refresh() }
+        .sheet(item: $addingToDock) { document in
+            AddToDockSheet(document: document, reveal: { model.reveal(document) }, close: { addingToDock = nil })
+        }
+    }
+
+    @ViewBuilder
+    private func folderRow(_ document: FolderDoc) -> some View {
+        let isExpanded = expanded.contains(document.id)
+        let custom = model.custom[document.name]
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                DraggableIcon(document: document, size: 36)
+                    .id("\(document.id)-\(model.iconVersion)")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(document.name).fontWeight(.medium)
+                    Text(tilde(document.folder)).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
                 Spacer()
-                Button("Quitter SmartShot") { NSApp.terminate(nil) }
+                Button("Ajouter au Dock") { addingToDock = document }
+                Menu("Icône") {
+                    Button("Choisir une image…") { model.chooseIcon(for: document) }
+                    Button("Icône par défaut") { model.resetIcon(for: document) }
+                }
+                .fixedSize()
+                Button {
+                    if isExpanded { expanded.remove(document.id) } else { expanded.insert(document.id) }
+                } label: {
+                    Image(systemName: custom == nil ? "slider.horizontal.3" : "slider.horizontal.below.square.filled.and.square")
+                }
+                .help(custom == nil ? "Réglages de ce dossier (il suit les réglages par défaut)"
+                                    : "Réglages de ce dossier (il a ses propres réglages)")
+                Button(role: .destructive) { model.remove(document) } label: { Image(systemName: "trash") }
+                    .help("Retirer ce dossier de SmartShot (ses fichiers ne sont pas touchés)")
+            }
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Réglages propres à ce dossier", isOn: Binding(
+                        get: { custom != nil },
+                        // À l'activation, le dossier part des réglages par défaut du moment.
+                        set: { model.setCustom($0 ? model.defaults : nil, for: document) }))
+                    if let custom = custom {
+                        DisplayControls(settings: Binding(get: { custom }, set: { model.setCustom($0, for: document) }))
+                    } else {
+                        Text("Ce dossier suit les réglages par défaut.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 46)
             }
         }
-        .padding(22)
-        .frame(width: 520)
-        .onAppear { model.refresh() }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

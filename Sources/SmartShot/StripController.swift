@@ -9,6 +9,8 @@ final class StripController {
     private var view: StripView?
     private var mode = Mode.list
     private var store: FolderStore?
+    /// Réglages d'affichage du dossier montré (les siens, ou ceux par défaut).
+    private var display = DisplaySettings()
     private var screen: NSScreen?
     private var monitor: Any?
     private var instantTimer: Timer?
@@ -44,12 +46,11 @@ final class StripController {
 
     /// Nombre de fichiers à montrer : celui des réglages, réduit à ce que la hauteur de l'écran permet.
     private func fileCount(on screen: NSScreen, store: FolderStore) -> Int {
-        let captions = UserDefaults.standard.bool(forKey: Prefs.showNames) || store.items.contains { !$0.isImage }
+        let captions = display.showNames || store.items.contains { !$0.isImage }
         // Du haut du Dock jusque sous la barre de menus, avec une petite marge.
         let bottom = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
         return StripLayout.filesFitting(height: screen.visibleFrame.maxY - bottom - 12,
-                                        card: StripLayout.cardSizes[Prefs.cardSizeIndex], captions: captions,
-                                        wanted: Prefs.wantedFileCount)
+                                        card: display.card, captions: captions, wanted: display.wantedFileCount)
     }
 
     // MARK: Clic sur une icône du Dock
@@ -72,6 +73,7 @@ final class StripController {
         let last = lastAnchor(document.name).flatMap { screen.frame.contains($0) ? $0 : nil }
         let anchor = DockAnchor.resolve(mouse: mouse, screen: screen.frame, tileSize: tileSize, last: last)
         saveAnchor(anchor, document.name)
+        display = .resolved(for: document.name)
         store.refresh()
         show(items: Array(store.items.prefix(fileCount(on: screen, store: store))), title: document.name, icon: document.icon,
              mode: .list, store: store, anchor: anchor, screen: screen)
@@ -93,6 +95,7 @@ final class StripController {
             anchor = NSPoint(x: main.frame.maxX - 120, y: 0)
         }
         anchor.y = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
+        display = .resolved(for: document.name)
         show(items: [item], title: document.name, icon: document.icon,
              mode: .instant, store: store, anchor: anchor, screen: screen)
         scheduleInstantClose(after: 6)
@@ -121,8 +124,8 @@ final class StripController {
         let strip = StripView()
         strip.title = title
         strip.icon = icon
-        strip.showsNames = UserDefaults.standard.bool(forKey: Prefs.showNames)
-        strip.cardSize = StripLayout.cardSizes[Prefs.cardSizeIndex]
+        strip.showsNames = display.showNames
+        strip.cardSize = display.card
         strip.showsFolderButton = mode == .list
         strip.items = items
         let frame = NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size)
@@ -255,7 +258,7 @@ final class StripController {
         let scale = screen.backingScaleFactor
         let natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
         guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
-                                                 fraction: PreviewPlacement.fractions[Prefs.previewSizeIndex],
+                                                 fraction: display.previewFraction,
                                                  alignY: panel.frame.minY + strip.layout.cardFrame(index).midY) else {
             hidePreview()
             return

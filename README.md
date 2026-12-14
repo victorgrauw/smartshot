@@ -18,7 +18,7 @@ Pour compiler depuis le code source, il faut les outils de développement en lig
 
 Au premier lancement, la fenêtre de réglages s'ouvre :
 
-1. Sur la ligne **Captures**, cliquez sur « Montrer », puis glissez le fichier dans le Dock, à droite du trait de séparation. C'est l'icône de SmartShot.
+1. Sur la ligne **Captures**, cliquez sur « Ajouter au Dock », puis glissez l'icône affichée jusque dans le Dock, à droite du trait de séparation. C'est l'icône de SmartShot.
 2. Cliquez sur « Les envoyer dans ~/Pictures/Screenshots » pour que les captures de macOS arrivent dans ce dossier.
 
 SmartShot tourne en fond : il n'apparaît ni parmi les apps du Dock ni dans ⌘Tab. Pour retrouver ses réglages ou le quitter, ouvrez l'app SmartShot (Spotlight ou dossier Applications).
@@ -31,7 +31,7 @@ SmartShot tourne en fond : il n'apparaît ni parmi les apps du Dock ni dans ⌘T
 - **Clic simple** : la capture s'ouvre dans Aperçu.
 - **Ouvrir dans le Finder** : l'icône de dossier en haut à droite du panneau ouvre le dossier. La roue dentée à côté ouvre les réglages.
 
-Les réglages (section Affichage) permettent de choisir la taille des cartes, le nombre de fichiers affichés et la taille de l'aperçu au survol.
+Les réglages par défaut fixent l'affichage du nom des fichiers, la taille des cartes, le nombre de fichiers affichés et la taille de l'aperçu au survol. Chaque dossier peut avoir ses propres réglages : le bouton à curseurs de sa ligne les ouvre.
 
 Le nom des captures n'est pas affiché ; l'option « Afficher le nom des fichiers » des réglages le rétablit. Les fichiers qui ne sont pas des images (enregistrements d'écran, PDF, archives) gardent toujours leur nom, n'ont pas d'aperçu en grand, et s'ouvrent au clic dans leur app habituelle.
 
@@ -43,7 +43,7 @@ Cette option coupe la vignette flottante que macOS affiche en bas à droite apr�
 
 ### Plusieurs dossiers
 
-Dans les réglages, « Ajouter un dossier… » crée une icône pour un autre dossier (Téléchargements, Documents…). Glissez-la dans le Dock comme la première. Le menu « Icône » d'une ligne permet de choisir une image pour cette icône ; si le Dock garde l'ancienne, retirez l'icône du Dock et glissez-la de nouveau.
+Dans les réglages, « Ajouter un dossier… » crée une icône pour un autre dossier (Téléchargements, Documents…). Ajoutez-la au Dock comme la première. Le menu « Icône » d'une ligne permet de choisir une image pour cette icône ; si le Dock garde l'ancienne, retirez l'icône du Dock et glissez-la de nouveau.
 
 macOS protège Téléchargements, Documents et le Bureau : au premier clic, il demande si SmartShot peut y accéder. Voir aussi [Dossiers protégés](#dossiers-protégés).
 
