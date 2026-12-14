@@ -46,6 +46,8 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(layout.hit(at: CGPoint(x: layout.cardFrame(0).midX, y: layout.cardFrame(0).midY)) == .card(0))
     #expect(layout.hit(at: CGPoint(x: layout.cardFrame(3).midX, y: layout.cardFrame(3).midY)) == .card(3))
     #expect(layout.hit(at: CGPoint(x: layout.folderButtonFrame.midX, y: layout.folderButtonFrame.midY)) == .folderButton)
+    #expect(layout.hit(at: CGPoint(x: layout.settingsButtonFrame.midX, y: layout.settingsButtonFrame.midY)) == .settingsButton)
+    #expect(layout.settingsButtonFrame.maxX <= layout.folderButtonFrame.minX)
     #expect(layout.hit(at: CGPoint(x: 2, y: 2)) == nil)
     // Colonne : la plus récente (indice 0) en bas, l'en-tête au-dessus de la plus ancienne.
     #expect(layout.cardFrame(0).minY < layout.cardFrame(1).minY)
@@ -106,6 +108,13 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(abs(half.maxX - frame.maxX) <= 1) // toujours collé au panneau
     let small = try #require(PreviewPlacement.frame(natural: CGSize(width: 200, height: 100), panel: panel, visible: visible))
     #expect(small.width == 200) // jamais agrandie
+    // À la hauteur de l'élément survolé, sans sortir de l'écran.
+    let low = try #require(PreviewPlacement.frame(natural: CGSize(width: 600, height: 300), panel: panel, visible: visible, alignY: 400))
+    #expect(low.midY == 400)
+    let bottom = try #require(PreviewPlacement.frame(natural: CGSize(width: 600, height: 300), panel: panel, visible: visible, alignY: 90))
+    #expect(bottom.minY == PreviewPlacement.margin)
+    let top = try #require(PreviewPlacement.frame(natural: CGSize(width: 600, height: 300), panel: panel, visible: visible, alignY: 1070))
+    #expect(top.maxY == 1080 - PreviewPlacement.margin)
     let leftPanel = CGRect(x: 100, y: 70, width: 204, height: 900)
     let right = try #require(PreviewPlacement.frame(natural: big, panel: leftPanel, visible: visible))
     #expect(right.minX >= leftPanel.maxX + PreviewPlacement.gap - 1)

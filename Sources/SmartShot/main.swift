@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.controller.showInstant(item, document: document, store: store)
             }
         }
+        controller.onOpenSettings = { [weak self] in self?.showSettings() }
         library.load()
         settingsModel = SettingsModel(library: library)
         buildMenu()

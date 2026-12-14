@@ -16,6 +16,7 @@ final class StripView: NSView, NSDraggingSource {
     var onPress: (() -> Void)?
     var onClick: ((Int) -> Void)?
     var onOpenFolder: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
     var onDragBegan: (() -> Void)?
     var onDragEnded: ((Bool) -> Void)?
 
@@ -45,6 +46,7 @@ final class StripView: NSView, NSDraggingSource {
         removeAllToolTips()
         if layout.folderButton {
             addToolTip(layout.folderButtonFrame, owner: "Ouvrir dans le Finder" as NSString, userData: nil)
+            addToolTip(layout.settingsButtonFrame, owner: "Réglages de SmartShot" as NSString, userData: nil)
         }
         needsDisplay = true
     }
@@ -97,6 +99,7 @@ final class StripView: NSView, NSDraggingSource {
         switch down {
         case .card(let index): onClick?(index)
         case .folderButton: onOpenFolder?()
+        case .settingsButton: onOpenSettings?()
         }
     }
 
@@ -183,7 +186,7 @@ final class StripView: NSView, NSDraggingSource {
             icon.draw(in: NSRect(x: x, y: header.midY - 11, width: 22, height: 22))
             x += 29
         }
-        let right = layout.folderButton ? layout.folderButtonFrame.minX - 4 : header.maxX
+        let right = layout.folderButton ? layout.settingsButtonFrame.minX - 4 : header.maxX
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let titleText = NSAttributedString(string: title, attributes: [
@@ -194,14 +197,17 @@ final class StripView: NSView, NSDraggingSource {
         titleText.draw(in: NSRect(x: x, y: header.midY - height / 2, width: max(0, right - x), height: height))
 
         guard layout.folderButton else { return }
-        // Bouton « Ouvrir dans le Finder » : une icône de dossier, le panneau étant étroit.
-        let button = layout.folderButtonFrame
-        let hovered = hit == .folderButton
+        // Le panneau étant étroit, les boutons sont des icônes : réglages, puis dossier.
+        drawButton("gearshape", "Réglages", in: layout.settingsButtonFrame, hovered: hit == .settingsButton)
+        drawButton("folder", "Ouvrir dans le Finder", in: layout.folderButtonFrame, hovered: hit == .folderButton)
+    }
+
+    private func drawButton(_ name: String, _ description: String, in button: NSRect, hovered: Bool) {
         if hovered {
             NSColor.white.withAlphaComponent(0.18).setFill()
             NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7).fill()
         }
-        let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: "Ouvrir dans le Finder")?
+        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: description)?
             .withSymbolConfiguration(.init(pointSize: 14, weight: .medium)
                 .applying(.init(paletteColors: [.white.withAlphaComponent(hovered ? 1 : 0.7)])))
         if let symbol = symbol {

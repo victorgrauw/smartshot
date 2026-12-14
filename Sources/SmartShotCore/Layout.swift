@@ -5,6 +5,7 @@ import Foundation
 public enum StripHit: Equatable {
     case card(Int)
     case folderButton
+    case settingsButton
 }
 
 /// Géométrie du panneau : un en-tête en haut, puis une colonne de cartes,
@@ -25,7 +26,7 @@ public struct StripLayout: Equatable {
     public let card: CGSize
     /// Une ligne de nom sous chaque carte.
     public let captions: Bool
-    /// Bouton « Ouvrir dans le Finder » dans l'en-tête.
+    /// Boutons « Ouvrir dans le Finder » et « Réglages » dans l'en-tête.
     public let folderButton: Bool
 
     public init(count: Int, card: CGSize = StripLayout.cardSizes[1], captions: Bool, folderButton: Bool) {
@@ -68,8 +69,14 @@ public struct StripLayout: Equatable {
         return CGRect(x: header.maxX - 28, y: header.minY - 2, width: 28, height: header.height + 4)
     }
 
+    /// Bouton des réglages, à gauche du bouton dossier.
+    public var settingsButtonFrame: CGRect {
+        folderButtonFrame.offsetBy(dx: -30, dy: 0)
+    }
+
     public func hit(at point: CGPoint) -> StripHit? {
         if folderButton, folderButtonFrame.contains(point) { return .folderButton }
+        if folderButton, settingsButtonFrame.contains(point) { return .settingsButton }
         for index in 0..<count where cardFrame(index).contains(point) { return .card(index) }
         return nil
     }
@@ -126,8 +133,10 @@ public enum PreviewPlacement {
     /// Part de la place disponible que l'aperçu peut occuper : moyen, grand, maximum.
     public static let fractions: [CGFloat] = [0.5, 0.75, 1]
 
-    /// `natural` : taille réelle de l'image en points. Renvoie nil si la place manque.
-    public static func frame(natural: CGSize, panel: CGRect, visible: CGRect, fraction: CGFloat = 1) -> CGRect? {
+    /// `natural` : taille réelle de l'image en points. `alignY` : ordonnée (à l'écran) du centre de
+    /// l'élément survolé ; l'aperçu se centre dessus, sans sortir de l'écran. Renvoie nil si la place manque.
+    public static func frame(natural: CGSize, panel: CGRect, visible: CGRect, fraction: CGFloat = 1,
+                             alignY: CGFloat? = nil) -> CGRect? {
         let inner = visible.insetBy(dx: margin, dy: margin)
         let left = CGRect(x: inner.minX, y: inner.minY, width: panel.minX - gap - inner.minX, height: inner.height)
         let right = CGRect(x: panel.maxX + gap, y: inner.minY, width: inner.maxX - panel.maxX - gap, height: inner.height)
@@ -136,8 +145,9 @@ public enum PreviewPlacement {
         guard area.width >= 160, area.height >= 160 else { return nil }
         let limit = CGRect(x: 0, y: 0, width: area.width * fraction, height: area.height * fraction)
         let size = Geometry.fitted(natural, in: limit, upscale: false).size
-        // Collé au panneau, centré en hauteur.
+        // Collé au panneau, à la hauteur de l'élément survolé.
         let x = onLeft ? area.maxX - size.width : area.minX
-        return CGRect(x: x, y: area.midY - size.height / 2, width: size.width, height: size.height).integral
+        let y = max(area.minY, min((alignY ?? area.midY) - size.height / 2, area.maxY - size.height))
+        return CGRect(x: x, y: y, width: size.width, height: size.height).integral
     }
 }

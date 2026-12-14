@@ -26,10 +26,10 @@ SmartShot tourne en fond : il n'apparaît ni parmi les apps du Dock ni dans ⌘T
 ## Utilisation
 
 - **Clic sur l'icône** : le panneau s'ouvre au-dessus du Dock, en colonne, la capture la plus récente en bas. Un second clic, Échap ou un clic ailleurs le referme.
-- **Survol** : la capture s'affiche en grand à côté du panneau.
+- **Survol** : la capture s'affiche en grand à côté du panneau, à la hauteur de la carte survolée.
 - **Glisser** : appuyez sur une capture et glissez-la vers une app ou un dossier. Le fichier est copié, l'original reste dans le dossier.
 - **Clic simple** : la capture s'ouvre dans Aperçu.
-- **Ouvrir dans le Finder** : l'icône de dossier en haut à droite du panneau ouvre le dossier.
+- **Ouvrir dans le Finder** : l'icône de dossier en haut à droite du panneau ouvre le dossier. La roue dentée à côté ouvre les réglages.
 
 Les réglages (section Affichage) permettent de choisir la taille des cartes, le nombre de fichiers affichés et la taille de l'aperçu au survol.
 

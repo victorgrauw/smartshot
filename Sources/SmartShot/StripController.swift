@@ -18,6 +18,9 @@ final class StripController {
     private var previewImage: NSImageView?
     private var previewToken = 0
 
+    /// Ouvre la fenêtre de réglages (bouton du panneau).
+    var onOpenSettings: (() -> Void)?
+
     private var isListOpen: Bool { panel != nil && mode == .list }
     private var isDragging: Bool { view?.dragging == true }
 
@@ -129,6 +132,10 @@ final class StripController {
         strip.onOpenFolder = { [weak self] in
             NSWorkspace.shared.open(store.folder)
             self?.close(reason: "ouvrir dans le Finder", returnFocus: false)
+        }
+        strip.onOpenSettings = { [weak self] in
+            self?.close(reason: "ouvrir les réglages", returnFocus: false)
+            self?.onOpenSettings?()
         }
         strip.onDragBegan = { [weak self] in
             self?.hidePreview()
@@ -246,7 +253,8 @@ final class StripController {
         let scale = screen.backingScaleFactor
         let natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
         guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
-                                                 fraction: PreviewPlacement.fractions[Prefs.previewSizeIndex]) else {
+                                                 fraction: PreviewPlacement.fractions[Prefs.previewSizeIndex],
+                                                 alignY: panel.frame.minY + strip.layout.cardFrame(index).midY) else {
             hidePreview()
             return
         }
