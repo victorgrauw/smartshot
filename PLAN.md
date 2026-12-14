@@ -1,0 +1,80 @@
+# SmartShot — plan de développement
+
+Plan établi le 2026-12-14 à partir du brief, relu par un agent critique puis arbitré par un second agent. Mac cible : macOS 26.5, Apple Silicon, Swift 6.2.3, Command Line Tools seuls (pas de Xcode), aucune identité de signature. Outillage repris de Nododo.
+
+## 1. Ce que fait la V1
+
+1. Une icône SmartShot dans le Dock. Un clic affiche en éventail les dernières captures d'écran, la plus récente en bas.
+2. Au survol d'une capture, elle s'affiche en grand à côté de l'éventail.
+3. À l'appui sur une capture, l'aperçu disparaît ; en glissant, on dépose le fichier dans une autre app. L'éventail se ferme à la fin du glisser.
+4. Au premier lancement, l'app propose d'envoyer les captures de macOS dans son dossier (réglage réversible).
+5. Hors V1 : plusieurs dossiers, une icône par dossier, icône modifiable, raccourci clavier, distribution publique.
+
+## 2. Décisions
+
+6. **Forme : app agent pilotée par un document dans le Dock (plan A).** L'app tourne en fond sans icône d'application (`LSUIElement`), absente de ⌘Tab. Elle crée un fichier `Captures.smartshot` ; glissé une fois dans la partie droite du Dock (là où sont les piles), il porte l'icône SmartShot. Chaque clic dessus ouvre le document avec l'app, qui affiche l'éventail. Le document contient le chemin du dossier : en V2, un document par dossier, chacun son icône.
+7. **Repli : app normale dans le Dock**, côté applications, clic reçu par `applicationShouldHandleReopen`. Visible dans ⌘Tab. Retenu si l'essai de l'étape 0 montre, en plan A, un clic perdu sur 20, un rebond, une entrée ⌘Tab, un retard visible face à la pile native ou une barre de menus qui clignote.
+8. **Point d'entrée AppKit pur** (`main.swift`, délégué). L'éventail est une seule `NSView` dans un `NSPanel` sans bordure, non activant, présent sur tous les Spaces et au-dessus du plein écran. SwiftUI ne sert qu'à la fenêtre Réglages. Le cycle de vie SwiftUI de Nododo n'est pas repris : il ne reçoit pas les clics du Dock de façon fiable.
+9. **Position de l'éventail** : position de la souris au moment du clic, sur l'écran sous la souris, borné pour rester à l'écran. Pas d'API d'accessibilité (permission à redonner à chaque recompilation).
+10. **Dossier : `~/Pictures/Screenshots`** (existe, vide). Hors zone protégée par macOS : aucune demande d'accès, même après recompilation. `~/Documents` et `~/Downloads` redemanderaient l'accès à chaque mise à jour, la signature ad hoc changeant à chaque compilation.
+11. **Anciennes captures** : déplacées par une commande `mv` unique, hors de l'app. Tri par date de création.
+12. **Réglage macOS** : `com.apple.screencapture location`, écrit par `CFPreferences`, ancienne valeur sauvegardée pour « Rétablir ». `killall SystemUIServer` seulement si l'essai le montre nécessaire.
+13. **Gestes** : survol = aperçu ; appui = l'aperçu disparaît ; glisser = drag du fichier (AppKit, `beginDraggingSession`). Un clic simple ouvre la capture dans l'app Aperçu et ferme l'éventail (décision de Victor).
+14. **Aperçu** : à côté de l'éventail, du côté le plus large, jamais sous le curseur, jamais plus grand que la taille réelle. Vignette agrandie tout de suite, image pleine définition ensuite.
+15. **Éventail** : autant de vignettes que 70 % de la hauteur de l'écran en contient, 10 au plus ; pas de défilement ; dernière entrée « Ouvrir dans le Finder ».
+16. **Fermeture** : Échap, clic ailleurs, second clic sur l'icône, activation d'une autre app (hors glisser), fin du glisser.
+17. **Contenu** : tous les fichiers visibles du dossier. Images : vignette et aperçu. Autres (`.mov`, zip) : icône système, pas d'aperçu, glissables.
+18. **Mise à jour de la liste** : `DispatchSource` sur le dossier, liste et vignettes prêtes avant le clic.
+19. **Ouverture à la session** : `LoginItem.swift` de Nododo repris tel quel, activé par défaut. L'éventail ne s'ouvre jamais au lancement, seulement à l'ouverture du document.
+20. **Réglages** : ouvrir l'app elle-même (Spotlight, Finder) affiche la fenêtre : emplacement des captures, ouverture à la session, Quitter.
+21. **Outillage** : SwiftPM, cibles `SmartShotCore` (logique testable) et `SmartShot` (app), tests sur Core ; `build.sh` (assemblage du `.app`, signature ad hoc), `install.sh`, `uninstall.sh`, `test.sh` ; macOS 14 minimum, mode Swift 5, aucune dépendance ; identifiant `fr.grauw.smartshot` ; README en français.
+22. **Vignette flottante de macOS** : l'app propose de la couper (`show-thumbnail`), pour que le fichier arrive tout de suite. À la place, chaque nouvelle capture s'affiche seule quelques secondes au-dessus de l'icône SmartShot, prête à être glissée (décision de Victor).
+23. **Publication** : prévue, comme Nododo (`get.sh`, archive universelle, dépôt GitHub), après la V1.
+24. **Reporté** : certificat auto-signé (V2, avec Téléchargements).
+
+## 3. Étapes
+
+Chaque étape se termine par une app installée dans `/Applications`, testée par Victor.
+
+### Étape 0 — Essai technique (binaire jetable)
+
+23. Forme : 20 clics sur 20 reçus en plan A (app lancée, éventail ouvert ou fermé, à froid), sans rebond, sans entrée ⌘Tab, sans retard ; mêmes clics en repli ; second clic qui ferme.
+24. Fenêtre : position avec Dock masqué, sur chaque écran et au-dessus d'une app en plein écran ; survol et Échap dans un panneau non activant ; retour du focus à l'app précédente.
+25. Bord : glisser vers Finder, Slack, navigateur et Claude, avec une cible située sous l'éventail ; effet du réglage screencapture sans `killall` ; ouverture à la session qui survit à une recompilation.
+
+### Étape 1 — Squelette
+
+26. Package, scripts, `Info.plist`, type de document `.smartshot`, icône provisoire.
+27. Clic → éventail avec les vraies captures, fermetures, focus rendu, « Ouvrir dans le Finder ».
+28. `SmartShotCore` : listing, tri, bornage de la position, tests.
+
+### Étape 2 — Aperçu et glisser-déposer
+
+29. Survol par `NSTrackingArea` et calcul de la rangée survolée ; aperçu placé selon la décision 14.
+30. Glisser-déposer du fichier, éventail invisible pendant le glisser.
+
+### Étape 3 — Premier lancement et Réglages
+
+31. Création du document, explication du glisser dans le Dock.
+32. « Envoyer mes captures ici », « Rétablir », ouverture à la session, Quitter.
+33. États vides : dossier absent ou vide, captures envoyées vers le presse-papiers.
+
+### Étape 4 — Capture instantanée
+
+- Couper la vignette flottante de macOS (réversible dans Réglages).
+- À l'arrivée d'une capture : vignette seule au-dessus de l'icône, glissable, qui disparaît après quelques secondes ; un clic l'ouvre dans Aperçu.
+
+### Étape 5 — Finition et publication
+
+34. Icône, courbure et animation de l'éventail, README.
+35. Essais sur deux écrans et en plein écran ; Victor retire la pile native du Dock.
+36. Dépôt GitHub, `release.sh`, `get.sh`.
+
+## 4. Changements après la première version (2026-12-14)
+
+37. **Panneau droit au lieu de l'éventail** (demande de Victor) : un panneau translucide à bordure, coins arrondis, avec un en-tête (icône, nom, « Ouvrir dans le Finder ») et une rangée droite de cartes, la plus récente à gauche, sur le modèle de l'aperçu des fenêtres du Dock. Même panneau, avec une seule carte, pour une nouvelle capture. L'aperçu en grand se place au-dessus.
+38. **Noms masqués** par défaut, réglables ; toujours affichés pour les fichiers qui ne sont pas des images.
+39. **Animation** : le panneau monte de 10 points en apparaissant (0,16 s), et s'efface à la fermeture (0,1 s).
+40. **Plusieurs dossiers** : un document `.smartshot` par dossier, ajouté depuis les réglages, icône modifiable par document (`NSWorkspace.setIcon`). Vignettes Coup d'œil pour les fichiers non-image. La capture seule ne concerne que le dossier où macOS envoie les captures.
+41. **Dossiers protégés** : `scripts/make-cert.sh` crée un certificat local ; `build.sh` s'en sert s'il existe. L'archive publiée reste en signature ad hoc.
+42. **Publication** : `scripts/release.sh` et `get.sh` prêts, dépôt git local. Restent à faire avec l'accord de Victor : créer le dépôt GitHub `victorgrauw/smartshot`, pousser, publier la version.

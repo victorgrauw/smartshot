@@ -1,0 +1,77 @@
+# SmartShot
+
+SmartShot remplace la pile « captures d'écran » du Dock. Un clic sur son icône affiche les dernières captures dans un panneau au-dessus du Dock ; au survol, la capture s'affiche en grand ; on la glisse ensuite vers n'importe quelle app. Il peut afficher d'autres dossiers de la même façon, chacun avec son icône.
+
+## Installer
+
+Il faut un Mac sous macOS 14 ou plus récent (Apple Silicon ou Intel). Ouvrez l'app **Terminal**, collez cette ligne et appuyez sur Entrée :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/victorgrauw/smartshot/main/get.sh | bash
+```
+
+La commande télécharge la dernière version, la copie dans `/Applications/SmartShot.app` et la lance. Pour mettre à jour, relancez-la.
+
+**Pourquoi le Terminal ?** SmartShot n'est pas signé avec un compte développeur Apple (payant). Téléchargée depuis un navigateur, l'app serait bloquée par macOS à l'ouverture.
+
+Pour compiler depuis le code source, il faut les outils de développement en ligne de commande d'Apple (`xcode-select --install`, Xcode n'est pas nécessaire), puis `./scripts/install.sh` depuis le dossier du projet.
+
+Au premier lancement, la fenêtre de réglages s'ouvre :
+
+1. Sur la ligne **Captures**, cliquez sur « Montrer », puis glissez le fichier dans le Dock, à droite du trait de séparation. C'est l'icône de SmartShot.
+2. Cliquez sur « Les envoyer dans ~/Pictures/Screenshots » pour que les captures de macOS arrivent dans ce dossier.
+
+SmartShot tourne en fond : il n'apparaît ni parmi les apps du Dock ni dans ⌘Tab. Pour retrouver ses réglages ou le quitter, ouvrez l'app SmartShot (Spotlight ou dossier Applications).
+
+## Utilisation
+
+- **Clic sur l'icône** : le panneau s'ouvre au-dessus du Dock, la capture la plus récente à gauche. Un second clic, Échap ou un clic ailleurs le referme.
+- **Survol** : la capture s'affiche en grand au-dessus du panneau.
+- **Glisser** : appuyez sur une capture et glissez-la vers une app ou un dossier. Le fichier est copié, l'original reste dans le dossier.
+- **Clic simple** : la capture s'ouvre dans Aperçu.
+- **Ouvrir dans le Finder** : le bouton en haut à droite du panneau ouvre le dossier.
+
+Le nom des captures n'est pas affiché ; l'option « Afficher le nom des fichiers » des réglages le rétablit. Les fichiers qui ne sont pas des images (enregistrements d'écran, PDF, archives) gardent toujours leur nom, n'ont pas d'aperçu en grand, et s'ouvrent au clic dans leur app habituelle.
+
+### Après une capture
+
+Avec l'option « Afficher la nouvelle capture au-dessus de l'icône », chaque nouvelle capture apparaît seule pendant quelques secondes au-dessus de l'icône, prête à être glissée. Elle reste tant que la souris est dessus.
+
+Cette option coupe la vignette flottante que macOS affiche en bas à droite après une capture : tant qu'elle est affichée, macOS n'écrit pas le fichier, ce qui le retarde d'environ 5 secondes. Décocher l'option rétablit la vignette de macOS.
+
+### Plusieurs dossiers
+
+Dans les réglages, « Ajouter un dossier… » crée une icône pour un autre dossier (Téléchargements, Documents…). Glissez-la dans le Dock comme la première. Le menu « Icône » d'une ligne permet de choisir une image pour cette icône ; si le Dock garde l'ancienne, retirez l'icône du Dock et glissez-la de nouveau.
+
+macOS protège Téléchargements, Documents et le Bureau : au premier clic, il demande si SmartShot peut y accéder. Voir aussi [Dossiers protégés](#dossiers-protégés).
+
+## Comment ça marche
+
+- **Chaque icône du Dock est un document.** Les fichiers `.smartshot` de `~/Library/Application Support/SmartShot/` contiennent chacun le chemin d'un dossier. Un clic sur l'un d'eux l'ouvre avec SmartShot, qui affiche le panneau à l'endroit de la souris.
+- **Les dossiers sont surveillés.** La liste et les vignettes sont prêtes avant le clic ; le panneau s'ouvre sans rien calculer.
+- **Pourquoi `~/Pictures/Screenshots`.** Le dossier Images n'est pas protégé par macOS : aucune autorisation n'est demandée.
+- **Réglages de macOS modifiés.** `location` et `show-thumbnail` du domaine `com.apple.screencapture`. Les anciennes valeurs sont gardées et rétablies par les réglages ou par la désinstallation.
+
+## Dossiers protégés
+
+Pour Téléchargements, Documents ou le Bureau, macOS demande une autorisation, liée à la signature de l'app. SmartShot n'étant pas signé avec un compte développeur Apple, sa signature change à chaque version : **l'autorisation est redemandée après chaque mise à jour**.
+
+Si vous compilez vous-même, `./scripts/make-cert.sh` crée une fois pour toutes un certificat local dans votre trousseau ; `./scripts/install.sh` s'en sert ensuite, la signature reste stable et l'autorisation n'est plus redemandée sur ce Mac.
+
+## Désinstaller
+
+```sh
+./scripts/uninstall.sh
+```
+
+Le script supprime l'app, son ouverture à la session, ses préférences et son journal, et rétablit les réglages de capture de macOS. Vos captures ne sont pas touchées. Retirez ensuite l'icône du Dock en la glissant hors du Dock.
+
+## Développement
+
+- `./scripts/build.sh` : compile et assemble `build/SmartShot.app` (certificat local s'il existe, sinon signature ad hoc).
+- `./scripts/test.sh` : tests unitaires de `SmartShotCore` (tri, géométrie du panneau, placement de l'aperçu, document).
+- `./scripts/release.sh` : prépare `build/SmartShot.zip`, l'archive universelle publiée sur GitHub.
+- `./scripts/make-icon.sh` : régénère `Resources/AppIcon.icns` depuis `scripts/make-icon.swift`.
+- Journal : `~/Library/Logs/SmartShot.log`.
+
+Le plan et les décisions sont dans [PLAN.md](PLAN.md).
