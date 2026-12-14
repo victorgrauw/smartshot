@@ -12,24 +12,46 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(sorted.map(\.url.lastPathComponent) == ["c", "b"])
 }
 
-@Test func listeIgnoreSousDossiersEtFichiersCaches() throws {
+@Test func triParDateDArriveePuisDeCreation() {
+    func moved(_ name: String, created: TimeInterval, added: TimeInterval) -> FileEntry {
+        FileEntry(url: URL(fileURLWithPath: "/tmp/\(name)"), created: Date(timeIntervalSince1970: created),
+                  added: Date(timeIntervalSince1970: added))
+    }
+    // Un vieux fichier qui vient d'arriver passe devant ; un déplacement en bloc garde l'ordre de création.
+    let sorted = FileLister.newestFirst([
+        moved("bloc-ancien", created: 100, added: 5001.2),
+        moved("bloc-recent", created: 900, added: 5001.1),
+        moved("deja-la", created: 4000, added: 4000),
+        moved("vieux-telecharge", created: 50, added: 6000),
+    ], limit: 10)
+    #expect(sorted.map(\.url.lastPathComponent) == ["vieux-telecharge", "bloc-recent", "bloc-ancien", "deja-la"])
+}
+
+@Test func listeEcarteCachesVidesEtTelechargementsEnCours() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder.appendingPathComponent("sous"), withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
-    try Data().write(to: folder.appendingPathComponent("a.png"))
-    try Data().write(to: folder.appendingPathComponent(".cache.png"))
-    #expect(FileLister.list(in: folder, limit: 10).map(\.url.lastPathComponent) == ["a.png"])
+    try Data("x".utf8).write(to: folder.appendingPathComponent("a.png"))
+    try Data("x".utf8).write(to: folder.appendingPathComponent(".cache.png"))
+    try Data("x".utf8).write(to: folder.appendingPathComponent("film.mp4.crdownload"))
+    try Data("x".utf8).write(to: folder.appendingPathComponent("doc.pdf.part"))
+    try Data().write(to: folder.appendingPathComponent("doc.pdf")) // place réservée, encore vide
+    #expect(Set(FileLister.list(in: folder, limit: 10).map(\.url.lastPathComponent)) == ["a.png", "sous"])
     #expect(FileLister.list(in: folder.appendingPathComponent("absent"), limit: 10).isEmpty)
 }
 
-@Test func nouvelleCaptureDetectee() {
+@Test func nouveauFichierDetecte() {
     var detector = NewCaptureDetector()
-    let now = Date(timeIntervalSince1970: 1000)
-    #expect(detector.newest(in: [entry("a", 995)], now: now) == nil) // premier passage : état de départ
-    #expect(detector.newest(in: [entry("a", 995)], now: now) == nil)
-    #expect(detector.newest(in: [entry("b", 999), entry("a", 995)], now: now)?.url.lastPathComponent == "b")
-    #expect(detector.newest(in: [entry("b", 999), entry("a", 995)], now: now) == nil) // déjà vue
-    #expect(detector.newest(in: [entry("vieux", 100), entry("b", 999)], now: now) == nil) // fichier ancien déplacé
+    let now = Date(timeIntervalSince1970: 10_000)
+    #expect(detector.newest(in: [entry("a", 9_995)], now: now) == nil) // premier passage : état de départ
+    #expect(detector.newest(in: [entry("a", 9_995)], now: now) == nil)
+    #expect(detector.newest(in: [entry("b", 9_999), entry("a", 9_995)], now: now)?.url.lastPathComponent == "b")
+    #expect(detector.newest(in: [entry("b", 9_999), entry("a", 9_995)], now: now) == nil) // déjà vu
+    // Téléchargement long : commencé il y a 10 minutes, il compte encore.
+    #expect(detector.newest(in: [entry("long", 9_400), entry("b", 9_999)], now: now)?.url.lastPathComponent == "long")
+    // Un fichier jamais vu mais qui n'est pas en tête, ou trop ancien, ne compte pas.
+    #expect(detector.newest(in: [entry("long", 9_400), entry("autre", 9_998)], now: now) == nil)
+    #expect(detector.newest(in: [entry("vieux", 100)], now: now) == nil)
 }
 
 @Test func documentLuEtChemins() {
@@ -110,6 +132,10 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(abs(half.maxX - frame.maxX) <= 1) // toujours collé au panneau
     let small = try #require(PreviewPlacement.frame(natural: CGSize(width: 200, height: 100), panel: panel, visible: visible))
     #expect(small.width == 200) // jamais agrandie
+    // Un document (PDF…) n'a pas de taille propre : il remplit la place.
+    let document = try #require(PreviewPlacement.frame(natural: CGSize(width: 210, height: 297), panel: panel,
+                                                       visible: visible, upscale: true))
+    #expect(document.height >= 1080 - PreviewPlacement.margin * 2 - 1)
     // À la hauteur de l'élément survolé, sans sortir de l'écran.
     let low = try #require(PreviewPlacement.frame(natural: CGSize(width: 600, height: 300), panel: panel, visible: visible, alignY: 400))
     #expect(low.midY == 400)

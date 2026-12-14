@@ -33,11 +33,19 @@ SmartShot tourne en fond : il n'apparaît ni parmi les apps du Dock ni dans ⌘T
 
 Les réglages par défaut fixent l'affichage du nom des fichiers, la taille des cartes, le nombre de fichiers affichés et la taille de l'aperçu au survol. Chaque dossier peut avoir ses propres réglages : le bouton à curseurs de sa ligne les ouvre.
 
-Le nom des captures n'est pas affiché ; l'option « Afficher le nom des fichiers » des réglages le rétablit. Les fichiers qui ne sont pas des images (enregistrements d'écran, PDF, archives) gardent toujours leur nom, n'ont pas d'aperçu en grand, et s'ouvrent au clic dans leur app habituelle.
+Le nom des captures n'est pas affiché ; l'option « Afficher le nom des fichiers » des réglages le rétablit. Les fichiers qui ne sont pas des images gardent toujours leur nom et s'ouvrent au clic dans leur app habituelle.
+
+### Types de fichiers
+
+- **Images** (PNG, JPEG, HEIC, GIF, TIFF, WebP, PSD, RAW…) : vignette, et aperçu au survol à leur taille réelle au plus.
+- **Documents que Coup d'œil sait afficher** : PDF, vidéos (première image), documents Word, Excel, PowerPoint, Pages, Numbers, Keynote, texte, Markdown, code, CSV, JSON, HTML, RTF, SVG, polices, modèles 3D, et tout format pour lequel une app installée fournit un aperçu. Vignette, et aperçu au survol en grand (première page).
+- **Le reste** (archives, images disque, apps, sous-dossiers, sons sans pochette) : icône du système, pas d'aperçu au survol.
+
+Tous se glissent de la même façon. Les fichiers sont classés par date d'arrivée dans le dossier, comme dans les piles du Dock ; un téléchargement en cours n'apparaît qu'une fois terminé.
 
 ### Après une capture
 
-Avec l'option « Afficher la nouvelle capture au-dessus de l'icône », chaque nouvelle capture apparaît seule pendant quelques secondes au-dessus de l'icône, prête à être glissée. Elle reste tant que la souris est dessus.
+Avec l'option « Afficher chaque nouveau fichier au-dessus de l'icône de son dossier », chaque nouvelle capture ou chaque téléchargement terminé apparaît seul pendant quelques secondes au-dessus de l'icône, prêt à être glissé. Il reste tant que la souris est dessus.
 
 Cette option coupe la vignette flottante que macOS affiche en bas à droite après une capture : tant qu'elle est affichée, macOS n'écrit pas le fichier, ce qui le retarde d'environ 5 secondes. Décocher l'option rétablit la vignette de macOS.
 

@@ -136,8 +136,9 @@ public enum PreviewPlacement {
 
     /// `natural` : taille réelle de l'image en points. `alignY` : ordonnée (à l'écran) du centre de
     /// l'élément survolé ; l'aperçu se centre dessus, sans sortir de l'écran. Renvoie nil si la place manque.
+    /// `upscale` : pour un document sans taille propre (PDF…), remplir la place au lieu de s'arrêter à `natural`.
     public static func frame(natural: CGSize, panel: CGRect, visible: CGRect, fraction: CGFloat = 1,
-                             alignY: CGFloat? = nil) -> CGRect? {
+                             alignY: CGFloat? = nil, upscale: Bool = false) -> CGRect? {
         let inner = visible.insetBy(dx: margin, dy: margin)
         let left = CGRect(x: inner.minX, y: inner.minY, width: panel.minX - gap - inner.minX, height: inner.height)
         let right = CGRect(x: panel.maxX + gap, y: inner.minY, width: inner.maxX - panel.maxX - gap, height: inner.height)
@@ -145,7 +146,7 @@ public enum PreviewPlacement {
         let area = onLeft ? left : right
         guard area.width >= 160, area.height >= 160 else { return nil }
         let limit = CGRect(x: 0, y: 0, width: area.width * fraction, height: area.height * fraction)
-        let size = Geometry.fitted(natural, in: limit, upscale: false).size
+        let size = Geometry.fitted(natural, in: limit, upscale: upscale).size
         // Collé au panneau, à la hauteur de l'élément survolé.
         let x = onLeft ? area.maxX - size.width : area.minX
         let y = max(area.minY, min((alignY ?? area.midY) - size.height / 2, area.maxY - size.height))

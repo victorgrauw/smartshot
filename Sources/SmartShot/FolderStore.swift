@@ -25,8 +25,9 @@ enum Thumbnailer {
 
     /// Vignette Coup d'œil pour ce qui n'est pas une image (PDF, vidéo…). nil si le système n'en a pas.
     /// Bloquant : à appeler hors du fil principal.
-    static func quickLook(_ url: URL) -> CGImage? {
-        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 210, height: 140), scale: 2,
+    static func quickLook(_ url: URL, size: CGSize = CGSize(width: 248, height: 162), scale: CGFloat = 2,
+                          timeout: TimeInterval = 2) -> CGImage? {
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: scale,
                                                    representationTypes: .thumbnail)
         let done = DispatchSemaphore(value: 0)
         var result: CGImage?
@@ -34,7 +35,7 @@ enum Thumbnailer {
             result = representation?.cgImage
             done.signal()
         }
-        _ = done.wait(timeout: .now() + 2)
+        _ = done.wait(timeout: .now() + timeout)
         return result
     }
 }
@@ -50,8 +51,21 @@ enum CachedThumb {
 struct FanItem {
     let url: URL
     let image: NSImage
-    /// Faux pour un fichier sans aperçu en grand (PDF, vidéo, archive…) : son nom est toujours affiché.
-    let isImage: Bool
+    let kind: Kind
+
+    enum Kind {
+        /// Image décodée directement : aperçu à sa taille réelle.
+        case image
+        /// Document dont Coup d'œil sait faire un aperçu (PDF, vidéo, document Office, texte…).
+        case document
+        /// Rien à montrer que l'icône du système (archive, dossier, app…).
+        case icon
+    }
+
+    /// Faux pour tout ce qui n'est pas une image : le nom est alors toujours affiché.
+    var isImage: Bool { kind == .image }
+    /// Vrai si un aperçu en grand existe au survol.
+    var hasPreview: Bool { kind != .icon }
 }
 
 /// Tient à jour la liste des derniers fichiers du dossier et leurs vignettes,
@@ -146,12 +160,12 @@ final class FolderStore {
             switch images[entry.url.path] {
             case .image(let cg):
                 return FanItem(url: entry.url, image: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)),
-                               isImage: true)
+                               kind: .image)
             case .quickLook(let cg):
                 return FanItem(url: entry.url, image: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)),
-                               isImage: false)
+                               kind: .document)
             default:
-                return FanItem(url: entry.url, image: NSWorkspace.shared.icon(forFile: entry.url.path), isImage: false)
+                return FanItem(url: entry.url, image: NSWorkspace.shared.icon(forFile: entry.url.path), kind: .icon)
             }
         }
         let fresh = detector.newest(in: entries, now: Date())

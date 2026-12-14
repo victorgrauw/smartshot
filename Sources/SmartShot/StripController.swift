@@ -178,7 +178,7 @@ final class StripController {
             panel.animator().setFrame(frame, display: true)
         }, completionHandler: { [weak strip] in strip?.refreshHover() })
         Log.info(mode == .list ? "Panneau ouvert : \(title) (\(items.count) fichiers)"
-                               : "Nouvelle capture affichée : \(items.first?.url.lastPathComponent ?? "")")
+                               : "Nouveau fichier affiché : \(items.first?.url.lastPathComponent ?? "")")
     }
 
     /// La liste a changé pendant que le panneau est ouvert (nouveau fichier, suppression).
@@ -194,7 +194,8 @@ final class StripController {
         strip.refreshHover()
     }
 
-    /// Clic simple : une image s'ouvre dans Aperçu, un autre fichier dans son app habituelle.
+    /// Clic simple : une image s'ouvre dans Aperçu, un autre fichier dans son app habituelle
+    /// (un sous-dossier, dans le Finder).
     private func openFile(_ index: Int) {
         guard let strip = view, index < strip.items.count else { return }
         let item = strip.items[index]
@@ -249,17 +250,22 @@ final class StripController {
 
     private func showPreview(_ index: Int?) {
         guard let index = index, let strip = view, let panel = panel, let screen = screen,
-              index < strip.items.count, strip.items[index].isImage, !strip.dragging else {
+              index < strip.items.count, strip.items[index].hasPreview, !strip.dragging else {
             hidePreview()
             return
         }
         let item = strip.items[index]
-        let pixels = Thumbnailer.pixelSize(item.url) ?? item.image.size
         let scale = screen.backingScaleFactor
-        let natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
+        // Une image s'affiche au plus à sa taille réelle ; un document (PDF…) n'en a pas et remplit la place.
+        let isImage = item.isImage
+        var natural = item.image.size
+        if isImage, let pixels = Thumbnailer.pixelSize(item.url) {
+            natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
+        }
         guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
                                                  fraction: display.previewFraction,
-                                                 alignY: panel.frame.minY + strip.layout.cardFrame(index).midY) else {
+                                                 alignY: panel.frame.minY + strip.layout.cardFrame(index).midY,
+                                                 upscale: !isImage) else {
             hidePreview()
             return
         }
@@ -294,8 +300,10 @@ final class StripController {
         let token = previewToken
         let url = item.url
         let maxPixel = max(frame.width, frame.height) * scale
+        let size = frame.size
         DispatchQueue.global(qos: .userInteractive).async {
-            let full = Thumbnailer.cgImage(url, maxPixel: maxPixel)
+            let full = isImage ? Thumbnailer.cgImage(url, maxPixel: maxPixel)
+                               : Thumbnailer.quickLook(url, size: size, scale: scale, timeout: 5)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, self.previewToken == token, let full = full else { return }
                 self.previewImage?.image = NSImage(cgImage: full, size: NSSize(width: full.width, height: full.height))

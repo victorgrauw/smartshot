@@ -15,8 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let store = store { self?.controller.storeChanged(store) }
             }
             store.onNewCapture = { [weak self, weak store] item in
-                // La capture seule ne concerne que le dossier où macOS envoie les captures d'écran.
-                guard let self = self, let store = store, ScreenCapturePrefs.pointsTo(store.folder),
+                // Un fichier vient d'arriver dans un dossier suivi : on le montre au-dessus de son icône.
+                guard let self = self, let store = store,
                       let document = self.library.document(for: store.folder) else { return }
                 self.controller.showInstant(item, document: document, store: store)
             }

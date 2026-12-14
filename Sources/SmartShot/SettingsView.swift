@@ -259,9 +259,9 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Toggle("Afficher chaque nouvelle capture au-dessus de l'icône", isOn: Binding(
+                    Toggle("Afficher chaque nouveau fichier au-dessus de l'icône de son dossier", isOn: Binding(
                         get: { model.instant }, set: { model.setInstant($0) }))
-                    Text("Elle reste quelques secondes, prête à être glissée. La vignette flottante de macOS est coupée : elle retarde le fichier d'environ 5 secondes.")
+                    Text("Capture d'écran ou téléchargement : le fichier reste quelques secondes, prêt à être glissé. La vignette flottante de macOS est coupée : elle retarde les captures d'environ 5 secondes.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
