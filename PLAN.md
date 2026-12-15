@@ -91,3 +91,4 @@ Chaque étape se termine par une app installée dans `/Applications`, testée pa
 53. **Sans icône dans le Dock** : le raccourci suffit, et un nouveau fichier s'affiche en bas à droite de l'écran.
 54. **Certificat local** créé sur le Mac de Victor (« SmartShot Local ») : l'accès à Téléchargements n'est plus redemandé à chaque compilation. L'archive publiée reste en signature ad hoc.
 55. **Écartés par Victor** : pages suivantes d'un PDF dans l'aperçu, reconnaissance du texte des captures, nettoyage automatique.
+56. **Précisions de Victor (2026-12-15)** : la colonne des épingles se déplace où l'on veut (poignée en haut, position gardée) ; un nouveau fichier s'affiche toujours en bas à droite de l'écran principal, qu'il y ait ou non une icône dans le Dock.

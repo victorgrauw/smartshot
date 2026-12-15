@@ -121,20 +121,12 @@ final class StripController: NSObject, QLPreviewPanelDataSource {
 
     func showInstant(_ item: FanItem, document: FolderDoc, store: FolderStore) {
         guard UserDefaults.standard.bool(forKey: Prefs.instant), panel == nil else { return }
-        let screens = NSScreen.screens
-        guard let main = screens.first else { return }
-        var anchor: NSPoint
-        var screen = main
-        if let last = lastAnchor(document.name), let home = screens.first(where: { $0.frame.contains(last) }) {
-            anchor = last
-            screen = home
-        } else {
-            // Icône absente du Dock (ou jamais cliquée) : en bas à droite, là où macOS montrait sa vignette.
-            anchor = NSPoint(x: main.frame.maxX, y: 0)
-        }
-        anchor.y = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
-        let place = anchor
+        // Toujours en bas à droite de l'écran principal, là où macOS montrait sa vignette,
+        // qu'il y ait ou non une icône dans le Dock.
+        guard let screen = NSScreen.screens.first else { return }
         display = .resolved(for: document.name)
+        let width = CGFloat(display.panelWidth) + StripLayout.padding * 2
+        let place = NSPoint(x: screen.visibleFrame.maxX - 8 - width / 2, y: screen.visibleFrame.minY + 8)
         bottom = place.y
         show(items: [item], cards: 1, viewHeight: nil, title: document.name, icon: document.icon,
              mode: .instant, store: store, anchor: place, screen: screen)

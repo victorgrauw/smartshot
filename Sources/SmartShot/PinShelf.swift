@@ -43,13 +43,16 @@ final class Pins {
     }
 }
 
-/// Colonne des fichiers épinglés, au bord droit de l'écran. Chaque vignette se glisse autant de fois
-/// qu'on veut, s'ouvre d'un clic, et se retire par son bouton.
+/// Colonne des fichiers épinglés, au bord droit de l'écran par défaut. Chaque vignette se glisse autant
+/// de fois qu'on veut, s'ouvre d'un clic, et se retire par son bouton. La colonne se déplace en la
+/// saisissant par sa poignée du haut (ou par son bord).
 final class ShelfView: NSView, NSDraggingSource {
     static let tile = CGSize(width: 84, height: 62)
     static let padding: CGFloat = 10
     static let spacing: CGFloat = 8
     static let width = tile.width + padding * 2
+    /// Bande du haut qui sert de poignée pour déplacer la colonne.
+    static let grip: CGFloat = 14
 
     var items: [(url: URL, image: NSImage)] = [] { didSet { needsDisplay = true; resetToolTips() } }
     var onOpen: ((URL) -> Void)?
@@ -61,12 +64,12 @@ final class ShelfView: NSView, NSDraggingSource {
     private var dragging = false
 
     static func height(count: Int) -> CGFloat {
-        padding * 2 + CGFloat(count) * tile.height + CGFloat(max(0, count - 1)) * spacing
+        grip + padding * 2 + CGFloat(count) * tile.height + CGFloat(max(0, count - 1)) * spacing
     }
 
     /// Le premier épinglé en haut.
     private func tileFrame(_ index: Int) -> NSRect {
-        NSRect(x: Self.padding, y: bounds.height - Self.padding - Self.tile.height
+        NSRect(x: Self.padding, y: bounds.height - Self.grip - Self.padding - Self.tile.height
                  - CGFloat(index) * (Self.tile.height + Self.spacing),
                width: Self.tile.width, height: Self.tile.height)
     }
@@ -109,6 +112,8 @@ final class ShelfView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         down = locate(event).map { ($0.index, $0.button, convert(event.locationInWindow, from: nil)) }
+        // Hors d'une vignette (poignée, bord) : on déplace la colonne.
+        if down == nil { window?.performDrag(with: event) }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -147,6 +152,10 @@ final class ShelfView: NSView, NSDraggingSource {
         let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         outline.lineWidth = 1
         outline.stroke()
+        // Poignée.
+        NSColor.white.withAlphaComponent(0.35).setFill()
+        NSBezierPath(roundedRect: NSRect(x: bounds.midX - 14, y: bounds.height - Self.grip - 1, width: 28, height: 4),
+                     xRadius: 2, yRadius: 2).fill()
 
         for index in items.indices {
             let tile = tileFrame(index)
@@ -185,10 +194,25 @@ final class ShelfController {
     private var images: [String: NSImage] = [:]
     private let pins = Pins.shared
 
-    /// Largeur prise au bord droit de cet écran par l'étagère (0 si elle n'y est pas).
+    private static let positionKey = "etagere.position"
+    /// Vrai pendant qu'on replace la colonne nous-mêmes, pour ne pas prendre cela pour un déplacement.
+    private var placing = false
+
+    /// Largeur prise au bord droit de cet écran par l'étagère (0 si elle n'y est pas, ou si on l'a déplacée ailleurs).
     func inset(on screen: NSScreen) -> CGFloat {
-        guard let panel = panel, panel.isVisible, panel.screen == screen else { return 0 }
-        return ShelfView.width + 8
+        guard let panel = panel, panel.isVisible, panel.screen == screen,
+              panel.frame.maxX > screen.visibleFrame.maxX - 40 else { return 0 }
+        return screen.visibleFrame.maxX - panel.frame.minX
+    }
+
+    /// Coin haut gauche choisi en déplaçant la colonne, s'il est encore sur un écran.
+    private var savedCorner: NSPoint? {
+        guard let values = UserDefaults.standard.array(forKey: Self.positionKey) as? [Double], values.count == 2 else {
+            return nil
+        }
+        let corner = NSPoint(x: values[0], y: values[1])
+        let probe = NSRect(x: corner.x, y: corner.y - 40, width: ShelfView.width, height: 40)
+        return NSScreen.screens.contains { $0.visibleFrame.intersects(probe) } ? corner : nil
     }
 
     func start() {
@@ -225,8 +249,12 @@ final class ShelfController {
                        / (ShelfView.tile.height + ShelfView.spacing))
         let shown = Array(pins.urls.prefix(max(1, room)))
         let size = NSSize(width: ShelfView.width, height: ShelfView.height(count: shown.count))
-        let frame = NSRect(x: visible.maxX - size.width - 8, y: visible.midY - size.height / 2,
+        // Là où on l'a posée (repérée par son coin haut gauche : elle grandit vers le bas), sinon au bord droit.
+        var frame = NSRect(x: visible.maxX - size.width - 8, y: visible.midY - size.height / 2,
                            width: size.width, height: size.height)
+        if let corner = savedCorner {
+            frame.origin = NSPoint(x: corner.x, y: corner.y - size.height)
+        }
         if panel == nil {
             let content = ShelfView()
             content.onOpen = { NSWorkspace.shared.open($0) }
@@ -237,8 +265,15 @@ final class ShelfController {
             made.level = .floating
             panel = made
             view = content
+            NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: made,
+                                                   queue: .main) { [weak self, weak made] _ in
+                guard let self = self, let made = made, !self.placing else { return }
+                UserDefaults.standard.set([Double(made.frame.minX), Double(made.frame.maxY)], forKey: Self.positionKey)
+            }
         }
+        placing = true
         panel?.setFrame(frame, display: true)
+        placing = false
         view?.items = shown.map { ($0, thumbnail($0)) }
         panel?.orderFrontRegardless()
     }
