@@ -160,6 +160,10 @@ final class SettingsModel: ObservableObject {
         setIcon(image, for: document)
     }
 
+    func applyIcon(_ image: NSImage, for document: FolderDoc) {
+        setIcon(image, for: document)
+    }
+
     func resetIcon(for document: FolderDoc) {
         setIcon(nil, for: document)
     }
@@ -300,6 +304,7 @@ struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @State private var expanded: Set<String> = []
     @State private var addingToDock: FolderDoc?
+    @State private var pickingIcon: String?
 
     private func tilde(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
 
@@ -417,11 +422,15 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button("Ajouter au Dock") { addingToDock = document }
-                Menu("Icône") {
-                    Button("Choisir une image…") { model.chooseIcon(for: document) }
-                    Button("Icône par défaut") { model.resetIcon(for: document) }
-                }
-                .fixedSize()
+                Button("Icône") { pickingIcon = document.id }
+                    .popover(isPresented: Binding(get: { pickingIcon == document.id },
+                                                  set: { if !$0 { pickingIcon = nil } }),
+                             arrowEdge: .bottom) {
+                        IconPicker(current: document.icon,
+                                   apply: { model.applyIcon($0, for: document) },
+                                   chooseFile: { pickingIcon = nil; model.chooseIcon(for: document) },
+                                   reset: { model.resetIcon(for: document) })
+                    }
                 Button {
                     if isExpanded { expanded.remove(document.id) } else { expanded.insert(document.id) }
                 } label: {

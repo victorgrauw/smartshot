@@ -67,7 +67,7 @@ Cette option coupe la vignette flottante que macOS affiche en bas à droite apr�
 
 ### Plusieurs dossiers
 
-Dans les réglages, « Ajouter un dossier… » crée une icône pour un autre dossier (Téléchargements, Documents…). Ajoutez-la au Dock comme la première. Le menu « Icône » d'une ligne permet de choisir une image pour cette icône ; si le Dock garde l'ancienne, retirez l'icône du Dock et glissez-la de nouveau.
+Dans les réglages, « Ajouter un dossier… » crée une icône pour un autre dossier (Téléchargements, Documents…). Ajoutez-la au Dock comme la première. Le bouton « Icône » d'une ligne ouvre une bibliothèque de 130 symboles en 12 couleurs : choisissez la couleur, puis cliquez sur un symbole. Vous pouvez aussi y choisir votre propre image, ou revenir à l'icône par défaut ; si le Dock garde l'ancienne, retirez l'icône du Dock et glissez-la de nouveau.
 
 macOS protège Téléchargements, Documents et le Bureau : au premier clic, il demande si SmartShot peut y accéder. Voir aussi [Dossiers protégés](#dossiers-protégés).
 
