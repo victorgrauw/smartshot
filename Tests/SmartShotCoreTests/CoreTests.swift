@@ -148,6 +148,20 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
                                    visible: CGRect(x: 0, y: 0, width: 500, height: 600)) == nil)
 }
 
+@Test func boutonsDuNouveauFichier() {
+    let layout = StripLayout(count: 1, width: 240, captions: false, folderButton: false, instantButtons: true)
+    let copy = layout.copyButtonFrame, expand = layout.expandButtonFrame
+    #expect(layout.hit(at: CGPoint(x: copy.midX, y: copy.midY)) == .copyButton)
+    #expect(layout.hit(at: CGPoint(x: expand.minX + 10, y: expand.midY)) == .expandButton)
+    #expect(layout.hit(at: CGPoint(x: expand.maxX - 2, y: expand.midY)) == .expandButton)
+    #expect(copy.maxX == layout.headerFrame.maxX) // tout à droite
+    #expect(expand.maxX <= copy.minX)
+    #expect(layout.hit(at: CGPoint(x: layout.cardFrame(0).midX, y: layout.cardFrame(0).midY)) == .card(0))
+    // Dans la liste, ces boutons n'existent pas.
+    let list = StripLayout(count: 1, captions: false, folderButton: true, instantButtons: true)
+    #expect(list.hit(at: CGPoint(x: list.folderButtonFrame.midX, y: list.folderButtonFrame.midY)) == .folderButton)
+}
+
 @Test func repartitionCartesEtListe() {
     let medium = StripLayout.cardSizes[1]
     // Tout tient : pas de défilement.

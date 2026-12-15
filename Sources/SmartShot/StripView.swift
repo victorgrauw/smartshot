@@ -20,12 +20,16 @@ final class StripView: NSView, NSDraggingSource {
     var contentWidth: CGFloat? { didSet { relayout() } }
     /// Bouton « Ouvrir dans le Finder » (absent quand on montre une capture seule).
     var showsFolderButton = true { didSet { relayout() } }
+    /// Nouveau fichier affiché seul : titre cliquable (ouvre la liste) et bouton « Copier ».
+    var showsInstantButtons = false { didSet { relayout() } }
 
     var onHover: ((Int?) -> Void)?
     var onPress: (() -> Void)?
     var onClick: ((Int) -> Void)?
     var onOpenFolder: (() -> Void)?
     var onOpenSettings: (() -> Void)?
+    var onExpand: (() -> Void)?
+    var onCopy: (() -> Void)?
     var onDragBegan: (() -> Void)?
     var onDragEnded: ((Bool) -> Void)?
 
@@ -67,13 +71,18 @@ final class StripView: NSView, NSDraggingSource {
         // Un fichier qui n'est pas une image ne se reconnaît qu'à son nom : on l'affiche toujours.
         let captions = showsNames || items.prefix(cardCount).contains { !$0.isImage }
         layout = StripLayout(count: cardCount, listCount: items.count - cardCount, viewHeight: viewHeight,
-                             card: cardSize, width: contentWidth, captions: captions, folderButton: showsFolderButton)
+                             card: cardSize, width: contentWidth, captions: captions, folderButton: showsFolderButton,
+                             instantButtons: showsInstantButtons)
         scroll = min(scroll, layout.maxScroll)
         setFrameSize(layout.size)
         removeAllToolTips()
         if layout.folderButton {
             addToolTip(layout.folderButtonFrame, owner: "Ouvrir dans le Finder" as NSString, userData: nil)
             addToolTip(layout.settingsButtonFrame, owner: "Réglages de SmartShot" as NSString, userData: nil)
+        }
+        if layout.instantButtons {
+            addToolTip(layout.expandButtonFrame, owner: "Ouvrir toute la liste" as NSString, userData: nil)
+            addToolTip(layout.copyButtonFrame, owner: "Copier" as NSString, userData: nil)
         }
         needsDisplay = true
     }
@@ -142,6 +151,8 @@ final class StripView: NSView, NSDraggingSource {
         case .card(let index), .row(let index): onClick?(index)
         case .folderButton: onOpenFolder?()
         case .settingsButton: onOpenSettings?()
+        case .expandButton: onExpand?()
+        case .copyButton: onCopy?()
         }
     }
 
@@ -280,12 +291,17 @@ final class StripView: NSView, NSDraggingSource {
 
     private func drawHeader() {
         let header = layout.headerFrame
+        if layout.instantButtons, hit == .expandButton {
+            NSColor.white.withAlphaComponent(0.18).setFill()
+            NSBezierPath(roundedRect: layout.expandButtonFrame, xRadius: 7, yRadius: 7).fill()
+        }
         var x = header.minX + 2
         if let icon = icon {
             icon.draw(in: NSRect(x: x, y: header.midY - 11, width: 22, height: 22))
             x += 29
         }
-        let right = layout.folderButton ? layout.settingsButtonFrame.minX - 4 : header.maxX
+        let right = layout.folderButton ? layout.settingsButtonFrame.minX - 4
+            : layout.instantButtons ? layout.copyButtonFrame.minX - 26 : header.maxX
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let titleText = NSAttributedString(string: title, attributes: [
@@ -294,6 +310,14 @@ final class StripView: NSView, NSDraggingSource {
         ])
         let height = titleText.size().height
         titleText.draw(in: NSRect(x: x, y: header.midY - height / 2, width: max(0, right - x), height: height))
+
+        if layout.instantButtons {
+            // Flèche vers le haut juste après le titre : elle ouvre toute la liste.
+            let arrowX = min(x + titleText.size().width, right) + 4
+            drawSymbol("chevron.up", "Ouvrir toute la liste", size: 11, alpha: hit == .expandButton ? 1 : 0.7,
+                       center: NSPoint(x: arrowX + 7, y: header.midY))
+            drawButton("doc.on.doc", "Copier", in: layout.copyButtonFrame, hovered: hit == .copyButton)
+        }
 
         guard layout.folderButton else { return }
         // Le panneau étant étroit, les boutons sont des icônes : réglages, puis dossier.
@@ -306,11 +330,15 @@ final class StripView: NSView, NSDraggingSource {
             NSColor.white.withAlphaComponent(0.18).setFill()
             NSBezierPath(roundedRect: button, xRadius: 7, yRadius: 7).fill()
         }
+        drawSymbol(name, description, size: 14, alpha: hovered ? 1 : 0.7, center: NSPoint(x: button.midX, y: button.midY))
+    }
+
+    private func drawSymbol(_ name: String, _ description: String, size: CGFloat, alpha: CGFloat, center: NSPoint) {
         let symbol = NSImage(systemSymbolName: name, accessibilityDescription: description)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium)
-                .applying(.init(paletteColors: [.white.withAlphaComponent(hovered ? 1 : 0.7)])))
+            .withSymbolConfiguration(.init(pointSize: size, weight: .medium)
+                .applying(.init(paletteColors: [.white.withAlphaComponent(alpha)])))
         if let symbol = symbol {
-            symbol.draw(in: NSRect(x: button.midX - symbol.size.width / 2, y: button.midY - symbol.size.height / 2,
+            symbol.draw(in: NSRect(x: center.x - symbol.size.width / 2, y: center.y - symbol.size.height / 2,
                                    width: symbol.size.width, height: symbol.size.height))
         }
     }

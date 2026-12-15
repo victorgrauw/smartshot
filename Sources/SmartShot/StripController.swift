@@ -74,6 +74,10 @@ final class StripController {
         let last = lastAnchor(document.name).flatMap { screen.frame.contains($0) ? $0 : nil }
         let anchor = DockAnchor.resolve(mouse: mouse, screen: screen.frame, tileSize: tileSize, last: last)
         saveAnchor(anchor, document.name)
+        openList(document: document, store: store, anchor: anchor, screen: screen)
+    }
+
+    private func openList(document: FolderDoc, store: FolderStore, anchor: NSPoint, screen: NSScreen) {
         display = .resolved(for: document.name)
         store.refresh()
         let split = split(on: screen, store: store)
@@ -100,7 +104,34 @@ final class StripController {
         display = .resolved(for: document.name)
         show(items: [item], cards: 1, viewHeight: nil, title: document.name, icon: document.icon,
              mode: .instant, store: store, anchor: anchor, screen: screen)
+        // La flèche à côté du titre ouvre toute la liste, au même endroit.
+        view?.onExpand = { [weak self] in
+            self?.close(reason: "ouvrir la liste", returnFocus: false, animated: false)
+            self?.openList(document: document, store: store, anchor: anchor, screen: screen)
+        }
+        view?.onCopy = { [weak self] in
+            Self.copy(item)
+            self?.close(reason: "copie du fichier")
+        }
         scheduleInstantClose(after: 6)
+    }
+
+    /// Met le fichier dans le presse-papiers : le fichier lui-même, et son image quand c'en est une,
+    /// pour que « Coller » marche aussi bien dans le Finder que dans une app qui attend une image.
+    private static func copy(_ item: FanItem) {
+        let entry = NSPasteboardItem()
+        entry.setString(item.url.absoluteString, forType: .fileURL)
+        if item.isImage, let data = try? Data(contentsOf: item.url) {
+            if item.url.pathExtension.lowercased() == "png" {
+                entry.setData(data, forType: .png)
+            } else if let tiff = NSImage(data: data)?.tiffRepresentation {
+                entry.setData(tiff, forType: .tiff)
+            }
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([entry])
+        Log.info("Copié : \(item.url.lastPathComponent)")
     }
 
     private func scheduleInstantClose(after delay: TimeInterval) {
@@ -130,6 +161,7 @@ final class StripController {
         strip.cardSize = display.card
         strip.contentWidth = CGFloat(display.panelWidth)
         strip.showsFolderButton = mode == .list
+        strip.showsInstantButtons = mode == .instant
         strip.setItems(items, cards: cards, viewHeight: viewHeight)
         let frame = NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size)
         let panel = StripPanel.make(frame: frame, content: strip)

@@ -8,6 +8,10 @@ public enum StripHit: Equatable {
     case row(Int)
     case folderButton
     case settingsButton
+    /// Nouveau fichier affiché seul : le titre et sa flèche, qui ouvrent toute la liste.
+    case expandButton
+    /// Nouveau fichier affiché seul : copier le fichier.
+    case copyButton
 }
 
 /// Géométrie du panneau. Sous l'en-tête, une seule colonne qui défile d'un bloc : en bas les cartes
@@ -52,10 +56,13 @@ public struct StripLayout: Equatable {
     public let captions: Bool
     /// Boutons « Ouvrir dans le Finder » et « Réglages » dans l'en-tête.
     public let folderButton: Bool
+    /// Nouveau fichier affiché seul : le titre ouvre la liste, et un bouton « Copier » est à droite.
+    public let instantButtons: Bool
 
     /// `viewHeight` : hauteur offerte à la colonne ; nil pour tout montrer sans défilement.
     public init(count: Int, listCount: Int = 0, viewHeight: CGFloat? = nil, card: CGSize = StripLayout.cardSizes[1],
-                width: CGFloat? = nil, captions: Bool, folderButton: Bool) {
+                width: CGFloat? = nil, captions: Bool, folderButton: Bool, instantButtons: Bool = false) {
+        self.instantButtons = instantButtons && !folderButton
         self.width = width.map { min(max($0, Self.widths.lowerBound), Self.widths.upperBound) }
         self.count = max(0, count)
         self.listCount = max(0, listCount)
@@ -144,6 +151,16 @@ public struct StripLayout: Equatable {
         return CGRect(x: header.maxX - 28, y: header.minY - 2, width: 28, height: header.height + 4)
     }
 
+    /// Bouton « Copier » du nouveau fichier affiché seul, tout à droite de l'en-tête.
+    public var copyButtonFrame: CGRect { folderButtonFrame }
+
+    /// Zone du titre qui ouvre toute la liste : l'en-tête, jusqu'au bouton « Copier ».
+    public var expandButtonFrame: CGRect {
+        let header = headerFrame
+        return CGRect(x: header.minX - 4, y: header.minY - 2, width: copyButtonFrame.minX - header.minX,
+                      height: header.height + 4)
+    }
+
     /// Bouton des réglages, à gauche du bouton dossier.
     public var settingsButtonFrame: CGRect {
         folderButtonFrame.offsetBy(dx: -30, dy: 0)
@@ -152,6 +169,8 @@ public struct StripLayout: Equatable {
     public func hit(at point: CGPoint, scroll: CGFloat = 0) -> StripHit? {
         if folderButton, folderButtonFrame.contains(point) { return .folderButton }
         if folderButton, settingsButtonFrame.contains(point) { return .settingsButton }
+        if instantButtons, copyButtonFrame.contains(point) { return .copyButton }
+        if instantButtons, expandButtonFrame.contains(point) { return .expandButton }
         guard viewFrame.contains(point) else { return nil }
         for index in 0..<count where cardFrame(index, scroll: scroll).contains(point) { return .card(index) }
         let above = point.y - listBottom(scroll: scroll)
