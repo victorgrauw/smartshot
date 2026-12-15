@@ -264,9 +264,7 @@ final class StripController {
         let isImage = item.isImage
         let isIcon = item.kind == .icon
         var natural = isIcon ? NSSize(width: 192, height: 192) : item.image.size
-        if isImage, let pixels = Thumbnailer.pixelSize(item.url) {
-            natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
-        }
+        if isImage, let real = Thumbnailer.pointSize(item.url) { natural = real }
         guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
                                                  fraction: display.previewFraction,
                                                  alignY: panel.frame.minY + strip.itemFrame(index).midY,

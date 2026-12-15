@@ -15,12 +15,20 @@ enum Thumbnailer {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
-    static func pixelSize(_ url: URL) -> NSSize? {
+    /// Taille réelle d'une image, en points, comme Aperçu l'affiche à 100 % : un pixel par point, sauf si
+    /// le fichier annonce une résolution (une capture d'écran Retina, à 144 points par pouce, fait la moitié
+    /// de ses pixels, soit sa taille à l'écran au moment de la capture).
+    static func pointSize(_ url: URL) -> NSSize? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = props[kCGImagePropertyPixelWidth] as? CGFloat,
               let height = props[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
-        return NSSize(width: width, height: height)
+        let dpiX = (props[kCGImagePropertyDPIWidth] as? CGFloat).flatMap { $0 >= 72 ? $0 : nil } ?? 72
+        let dpiY = (props[kCGImagePropertyDPIHeight] as? CGFloat).flatMap { $0 >= 72 ? $0 : nil } ?? 72
+        // Les côtés échangés par l'orientation (photo prise en portrait).
+        let turned = ((props[kCGImagePropertyOrientation] as? Int) ?? 1) >= 5
+        let size = NSSize(width: width * 72 / dpiX, height: height * 72 / dpiY)
+        return turned ? NSSize(width: size.height, height: size.width) : size
     }
 
     /// Première page d'un PDF, dessinée à la taille demandée. nil si ce n'est pas un PDF lisible
