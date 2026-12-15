@@ -183,3 +183,44 @@ enum LoginItem {
         }
     }
 }
+
+/// L'écran où afficher le nouveau fichier et la colonne des épingles : celui où l'on travaille
+/// (par défaut), ou toujours l'écran principal.
+enum TargetScreen {
+    static let key = "ecranActif"
+    private static var last: NSScreen?
+
+    static var followsActive: Bool {
+        get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+
+    static var current: NSScreen? {
+        guard followsActive else { return NSScreen.screens.first }
+        if let active = activeScreen { last = active }
+        if let last = last, NSScreen.screens.contains(last) { return last }
+        return NSScreen.screens.first
+    }
+
+    /// Écran de la fenêtre au premier plan de l'app active ; à défaut, celui de la souris.
+    /// nil quand c'est SmartShot qui est au premier plan : on garde alors le dernier écran connu.
+    private static var activeScreen: NSScreen? {
+        let screens = NSScreen.screens
+        guard let primary = screens.first, let front = NSWorkspace.shared.frontmostApplication else { return nil }
+        guard front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? Int32) == front.processIdentifier,
+                  (window[kCGWindowLayer as String] as? Int) == 0,
+                  let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"],
+                  width > 60, height > 60 else { continue }
+            // Les fenêtres sont repérées depuis le haut de l'écran principal ; les écrans, depuis son bas.
+            let center = NSPoint(x: x + width / 2, y: primary.frame.maxY - (y + height / 2))
+            if let screen = screens.first(where: { $0.frame.contains(center) }) { return screen }
+        }
+        let mouse = NSEvent.mouseLocation
+        return screens.first { NSMouseInRect(mouse, $0.frame, false) }
+    }
+}

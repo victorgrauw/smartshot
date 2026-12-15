@@ -194,7 +194,8 @@ final class ShelfController {
     private var images: [String: NSImage] = [:]
     private let pins = Pins.shared
 
-    private static let positionKey = "etagere.position"
+    /// Position choisie, en décalage depuis le coin haut droit de l'écran : elle vaut pour tout écran.
+    private static let positionKey = "etagere.decalage"
     /// Vrai pendant qu'on replace la colonne nous-mêmes, pour ne pas prendre cela pour un déplacement.
     private var placing = false
 
@@ -205,14 +206,14 @@ final class ShelfController {
         return screen.visibleFrame.maxX - panel.frame.minX
     }
 
-    /// Coin haut gauche choisi en déplaçant la colonne, s'il est encore sur un écran.
-    private var savedCorner: NSPoint? {
+    /// Coin haut gauche choisi en déplaçant la colonne, reporté sur cet écran et gardé dedans.
+    private func savedCorner(on visible: NSRect) -> NSPoint? {
         guard let values = UserDefaults.standard.array(forKey: Self.positionKey) as? [Double], values.count == 2 else {
             return nil
         }
-        let corner = NSPoint(x: values[0], y: values[1])
-        let probe = NSRect(x: corner.x, y: corner.y - 40, width: ShelfView.width, height: 40)
-        return NSScreen.screens.contains { $0.visibleFrame.intersects(probe) } ? corner : nil
+        let x = min(max(visible.maxX - values[0], visible.minX), visible.maxX - ShelfView.width)
+        let y = min(max(visible.maxY - values[1], visible.minY + 60), visible.maxY)
+        return NSPoint(x: x, y: y)
     }
 
     func start() {
@@ -239,7 +240,7 @@ final class ShelfController {
 
     func refresh() {
         pins.prune()
-        guard let screen = NSScreen.screens.first, !pins.urls.isEmpty else {
+        guard let screen = TargetScreen.current, !pins.urls.isEmpty else {
             panel?.orderOut(nil)
             return
         }
@@ -252,7 +253,7 @@ final class ShelfController {
         // Là où on l'a posée (repérée par son coin haut gauche : elle grandit vers le bas), sinon au bord droit.
         var frame = NSRect(x: visible.maxX - size.width - 8, y: visible.midY - size.height / 2,
                            width: size.width, height: size.height)
-        if let corner = savedCorner {
+        if let corner = savedCorner(on: visible) {
             frame.origin = NSPoint(x: corner.x, y: corner.y - size.height)
         }
         if panel == nil {
@@ -267,8 +268,10 @@ final class ShelfController {
             view = content
             NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: made,
                                                    queue: .main) { [weak self, weak made] _ in
-                guard let self = self, let made = made, !self.placing else { return }
-                UserDefaults.standard.set([Double(made.frame.minX), Double(made.frame.maxY)], forKey: Self.positionKey)
+                guard let self = self, let made = made, !self.placing,
+                      let visible = (made.screen ?? TargetScreen.current)?.visibleFrame else { return }
+                UserDefaults.standard.set([Double(visible.maxX - made.frame.minX), Double(visible.maxY - made.frame.maxY)],
+                                          forKey: Self.positionKey)
             }
         }
         placing = true

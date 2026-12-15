@@ -121,9 +121,9 @@ final class StripController: NSObject, QLPreviewPanelDataSource {
 
     func showInstant(_ item: FanItem, document: FolderDoc, store: FolderStore) {
         guard UserDefaults.standard.bool(forKey: Prefs.instant), panel == nil else { return }
-        // Toujours en bas à droite de l'écran principal, là où macOS montrait sa vignette,
-        // qu'il y ait ou non une icône dans le Dock.
-        guard let screen = NSScreen.screens.first else { return }
+        // Toujours en bas à droite, là où macOS montrait sa vignette, qu'il y ait ou non une icône dans
+        // le Dock : sur l'écran où l'on travaille, ou sur l'écran principal selon le réglage.
+        guard let screen = TargetScreen.current else { return }
         display = .resolved(for: document.name)
         let width = CGFloat(display.panelWidth) + StripLayout.padding * 2
         let place = NSPoint(x: screen.visibleFrame.maxX - 8 - width / 2, y: screen.visibleFrame.minY + 8)

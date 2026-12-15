@@ -23,6 +23,7 @@ final class SettingsModel: ObservableObject {
     /// Vrai pendant qu'on attend la frappe du nouveau raccourci.
     @Published var recording = false
     @Published var autoUpdate = true
+    @Published var activeScreen = true
     @Published var updateStatus = ""
     @Published var updateAvailable: String?
     private var recorder: Any?
@@ -45,6 +46,7 @@ final class SettingsModel: ObservableObject {
         defaults = DisplaySettings.defaults
         shortcut = Hotkey.combo?.label
         autoUpdate = Updater.automatic
+        activeScreen = TargetScreen.followsActive
         updateStatus = Updater.shared.status
         updateAvailable = Updater.shared.available
         Updater.shared.onChange = { [weak self] in
@@ -92,6 +94,15 @@ final class SettingsModel: ObservableObject {
     // MARK: Mise à jour
 
     var version: String { Updater.shared.current }
+
+    /// Écran du nouveau fichier et des épingles : celui où l'on travaille, ou toujours le principal.
+    var onScreenChoice: (() -> Void)?
+
+    func setActiveScreen(_ on: Bool) {
+        TargetScreen.followsActive = on
+        activeScreen = on
+        onScreenChoice?()
+    }
 
     func setAutoUpdate(_ on: Bool) {
         Updater.automatic = on
@@ -355,6 +366,11 @@ struct SettingsView: View {
                 section("Général") {
                     Toggle("Ouvrir SmartShot à l'ouverture de session", isOn: Binding(
                         get: { model.loginItem }, set: { model.setLoginItem($0) }))
+                    Picker("Nouveau fichier et épingles", selection: Binding(
+                        get: { model.activeScreen }, set: { model.setActiveScreen($0) })) {
+                        Text("Sur l'écran où je travaille").tag(true)
+                        Text("Toujours sur l'écran principal").tag(false)
+                    }
                     Toggle("Installer automatiquement les mises à jour", isOn: Binding(
                         get: { model.autoUpdate }, set: { model.setAutoUpdate($0) }))
                     HStack {

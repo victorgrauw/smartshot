@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Hotkey.shared.onPress = { [weak self] in self?.openFromHotkey() }
         library.load()
         settingsModel = SettingsModel(library: library)
+        settingsModel.onScreenChoice = { [weak self] in self?.shelf.refresh() }
         buildMenu()
     }
 
@@ -36,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             if app?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.controller.otherAppActivated() }
+            // La colonne des épingles suit l'écran où l'on travaille ; on laisse à la fenêtre le temps d'arriver.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.shelf.refresh() }
         }
         shelf.start()
         Hotkey.shared.register()
