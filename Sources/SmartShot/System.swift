@@ -101,6 +101,21 @@ enum ScreenCapturePrefs {
     private static func set(_ key: String, _ value: CFPropertyList?) {
         CFPreferencesSetAppValue(key as CFString, value, domain)
         CFPreferencesAppSynchronize(domain)
+        reloadSystemServices()
+    }
+
+    /// macOS garde les réglages de capture en mémoire : sans relance de ses services, un changement
+    /// écrit ici peut rester sans effet (les captures continuent d'arriver à l'ancien endroit).
+    /// La barre des menus clignote un instant.
+    private static func reloadSystemServices() {
+        for name in ["screencaptureui", "SystemUIServer"] {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+            task.arguments = [name]
+            task.standardOutput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            try? task.run()
+        }
     }
 
     /// Emplacement tel qu'écrit dans les préférences (peut commencer par « ~ »), nil = Bureau.

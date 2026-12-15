@@ -61,6 +61,8 @@ if old="$(defaults read "$BUNDLE_ID" ancienneVignette 2>/dev/null)"; then
         defaults write com.apple.screencapture show-thumbnail -bool false
     fi
 fi
+# macOS garde ces réglages en mémoire : on relance ses services pour qu'ils les relisent.
+killall screencaptureui SystemUIServer 2>/dev/null || true
 
 echo "→ Suppression de l'ouverture à la session…"
 launchctl bootout "gui/$(id -u)/$BUNDLE_ID" 2>/dev/null || true
