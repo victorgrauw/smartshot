@@ -2,7 +2,7 @@ import AppKit
 import SmartShotCore
 
 /// Le contenu du panneau : en-tête, liste des fichiers plus anciens, colonne de cartes des plus récents,
-/// suivi de la souris, défilement de la liste et glisser-déposer.
+/// suivi de la souris et du clavier, défilement, sélection et glisser-déposer.
 /// Il se dessine par-dessus le fond translucide du panneau.
 final class StripView: NSView, NSDraggingSource {
     private(set) var items: [FanItem] = []
@@ -15,13 +15,21 @@ final class StripView: NSView, NSDraggingSource {
     var title = "" { didSet { needsDisplay = true } }
     var icon: NSImage? { didSet { needsDisplay = true } }
     var showsNames = false { didSet { relayout() } }
+    /// Dans la liste, la date d'arrivée à la place du nom.
+    var showsDates = false { didSet { needsDisplay = true } }
     var cardSize = StripLayout.cardSizes[1] { didSet { relayout() } }
     /// Largeur du contenu choisie dans les réglages.
     var contentWidth: CGFloat? { didSet { relayout() } }
     /// Bouton « Ouvrir dans le Finder » (absent quand on montre une capture seule).
     var showsFolderButton = true { didSet { relayout() } }
-    /// Nouveau fichier affiché seul : titre cliquable (ouvre la liste) et bouton « Copier ».
+    /// Nouveau fichier affiché seul : titre cliquable (ouvre la liste), « Corbeille » et « Copier ».
     var showsInstantButtons = false { didSet { relayout() } }
+    /// Fichiers épinglés : leur épingle reste visible.
+    var pinned: Set<URL> = [] { didSet { needsDisplay = true } }
+    /// Recherche tapée au clavier, affichée à la place du titre.
+    private(set) var query = ""
+    /// Fichiers sélectionnés par ⌘-clic, pour les glisser ou les copier ensemble.
+    private(set) var selected: Set<URL> = []
 
     var onHover: ((Int?) -> Void)?
     var onPress: (() -> Void)?
@@ -30,14 +38,29 @@ final class StripView: NSView, NSDraggingSource {
     var onOpenSettings: (() -> Void)?
     var onExpand: (() -> Void)?
     var onCopy: (() -> Void)?
+    var onTrash: (() -> Void)?
     var onDragBegan: (() -> Void)?
     var onDragEnded: ((Bool) -> Void)?
+    var onSearch: ((String) -> Void)?
+    var onNeedMore: (() -> Void)?
+    var onTogglePin: ((Int) -> Void)?
+    var onCopyItems: (([URL]) -> Void)?
+    var onQuickLook: ((Int) -> Void)?
+    var onContextMenu: ((Int, NSEvent) -> Void)?
 
     private(set) var layout = StripLayout(count: 0, captions: false, folderButton: true)
     private(set) var dragging = false
     private var hit: StripHit? {
         didSet {
             guard hit != oldValue else { return }
+            needsDisplay = true
+            if keyIndex == nil { onHover?(hoveredItem) }
+        }
+    }
+    /// Fichier atteint aux flèches du clavier ; il l'emporte sur la souris tant qu'elle ne bouge pas.
+    private var keyIndex: Int? {
+        didSet {
+            guard keyIndex != oldValue else { return }
             needsDisplay = true
             onHover?(hoveredItem)
         }
@@ -47,13 +70,20 @@ final class StripView: NSView, NSDraggingSource {
 
     private static func item(_ hit: StripHit?) -> Int? {
         switch hit {
-        case .card(let index)?, .row(let index)?: return index
+        case .card(let index)?, .row(let index)?, .pin(let index)?: return index
         default: return nil
         }
     }
 
-    /// Indice du fichier survolé (carte ou ligne), nil ailleurs.
-    var hoveredItem: Int? { Self.item(hit) }
+    /// Indice du fichier actif (au clavier, sinon sous la souris), nil s'il n'y en a pas.
+    var hoveredItem: Int? { keyIndex ?? Self.item(hit) }
+
+    /// Fichiers visés par une action : la sélection si ce fichier en fait partie, sinon lui seul.
+    func targets(for index: Int) -> [URL] {
+        guard index < items.count else { return [] }
+        let url = items[index].url
+        return selected.contains(url) ? items.map(\.url).filter(selected.contains) : [url]
+    }
 
     /// Remplace les fichiers : les `cards` premiers en carte, les autres en liste, dans une colonne
     /// de `viewHeight` points de haut qui défile.
@@ -61,6 +91,8 @@ final class StripView: NSView, NSDraggingSource {
         self.items = items
         cardCount = min(max(cards, 0), items.count)
         self.viewHeight = viewHeight
+        selected.formIntersection(items.map(\.url))
+        if let index = keyIndex, index >= items.count { keyIndex = items.isEmpty ? nil : items.count - 1 }
         relayout()
     }
 
@@ -82,6 +114,7 @@ final class StripView: NSView, NSDraggingSource {
         }
         if layout.instantButtons {
             addToolTip(layout.expandButtonFrame, owner: "Ouvrir toute la liste" as NSString, userData: nil)
+            addToolTip(layout.trashButtonFrame, owner: "Mettre à la corbeille" as NSString, userData: nil)
             addToolTip(layout.copyButtonFrame, owner: "Copier" as NSString, userData: nil)
         }
         needsDisplay = true
@@ -114,17 +147,29 @@ final class StripView: NSView, NSDraggingSource {
     /// La molette fait défiler toute la colonne, cartes comprises, où que soit la souris dans le panneau :
     /// en remontant vers les fichiers plus anciens, tout descend et les cartes sortent par le bas.
     override func scrollWheel(with event: NSEvent) {
-        guard layout.maxScroll > 0 else { return }
-        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY
-                                                    : event.scrollingDeltaY * StripLayout.rowHeight
-        let target = min(max(scroll + delta, 0), layout.maxScroll)
-        guard target != scroll else { return }
-        scroll = target
-        needsDisplay = true
-        hit = hit(event)
+        if layout.maxScroll > 0 {
+            let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY
+                                                        : event.scrollingDeltaY * StripLayout.rowHeight
+            let target = min(max(scroll + delta, 0), layout.maxScroll)
+            if target != scroll {
+                scroll = target
+                keyIndex = nil
+                needsDisplay = true
+                hit = hit(event)
+            }
+        }
+        askForMoreIfAtTop()
     }
 
-    override func mouseMoved(with event: NSEvent) { hit = hit(event) }
+    /// Arrivé en haut de la liste : on demande les fichiers plus anciens.
+    private func askForMoreIfAtTop() {
+        if layout.folderButton, scroll >= layout.maxScroll - StripLayout.rowHeight * 3 { onNeedMore?() }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        keyIndex = nil
+        hit = hit(event)
+    }
     override func mouseEntered(with event: NSEvent) { hit = hit(event) }
     override func mouseExited(with event: NSEvent) { hit = nil }
 
@@ -134,25 +179,104 @@ final class StripView: NSView, NSDraggingSource {
         onPress?()
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        guard layout.folderButton, let index = Self.item(hit(event)), index < items.count else { return }
+        onPress?()
+        onContextMenu?(index, event)
+    }
+
     override func mouseDragged(with event: NSEvent) {
         guard !dragging, let index = Self.item(downHit), index < items.count else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard hypot(point.x - downPoint.x, point.y - downPoint.y) > 4 else { return }
         dragging = true
-        let item = NSDraggingItem(pasteboardWriter: items[index].url as NSURL)
-        item.setDraggingFrame(imageRect(index), contents: items[index].image)
-        beginDraggingSession(with: [item], event: event, source: self)
+        // Le fichier saisi, et avec lui toute la sélection s'il en fait partie.
+        let urls = targets(for: index)
+        let origin = imageRect(index)
+        let dragged: [NSDraggingItem] = urls.enumerated().compactMap { offset, url in
+            guard let position = items.firstIndex(where: { $0.url == url }) else { return nil }
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            let shift = CGFloat(offset) * 6
+            item.setDraggingFrame(urls.count == 1 ? origin : origin.offsetBy(dx: shift, dy: -shift),
+                                  contents: items[position].image)
+            return item
+        }
+        beginDraggingSession(with: dragged, event: event, source: self)
     }
 
     override func mouseUp(with event: NSEvent) {
         defer { downHit = nil }
         guard !dragging, let down = downHit, hit(event) == down else { return }
         switch down {
-        case .card(let index), .row(let index): onClick?(index)
+        case .card(let index), .row(let index):
+            guard index < items.count else { return }
+            if event.modifierFlags.contains(.command), layout.folderButton {
+                // ⌘-clic : ajoute ou retire le fichier de la sélection.
+                let url = items[index].url
+                if selected.contains(url) { selected.remove(url) } else { selected.insert(url) }
+                needsDisplay = true
+            } else {
+                onClick?(index)
+            }
+        case .pin(let index): onTogglePin?(index)
         case .folderButton: onOpenFolder?()
         case .settingsButton: onOpenSettings?()
         case .expandButton: onExpand?()
         case .copyButton: onCopy?()
+        case .trashButton: onTrash?()
+        }
+    }
+
+    // MARK: Clavier
+
+    /// Efface la recherche. Renvoie faux s'il n'y en avait pas (Échap ferme alors le panneau).
+    func clearSearch() -> Bool {
+        guard !query.isEmpty else { return false }
+        setQuery("")
+        return true
+    }
+
+    private func setQuery(_ text: String) {
+        query = text
+        keyIndex = nil
+        scroll = 0
+        needsDisplay = true
+        onSearch?(text)
+    }
+
+    private func moveKey(by step: Int) {
+        guard !items.isEmpty else { return }
+        let start = hoveredItem ?? (step > 0 ? -1 : 0)
+        let target = min(max(start + step, 0), items.count - 1)
+        scroll = layout.scrollRevealing(target, scroll: scroll)
+        keyIndex = target
+        needsDisplay = true
+        askForMoreIfAtTop()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard layout.folderButton else { return super.keyDown(with: event) }
+        let command = event.modifierFlags.contains(.command)
+        switch event.keyCode {
+        case 126: moveKey(by: 1)        // flèche haut : vers les plus anciens
+        case 125: moveKey(by: -1)       // flèche bas : vers les plus récents
+        case 36, 76:                    // Entrée
+            if let index = hoveredItem { onClick?(index) }
+        case 51:                        // Effacer
+            if !query.isEmpty { setQuery(String(query.dropLast())) }
+        case 49 where query.isEmpty:    // Espace : Coup d'œil
+            if let index = hoveredItem { onQuickLook?(index) }
+        default:
+            if command, event.charactersIgnoringModifiers == "c" {
+                if let index = hoveredItem { onCopyItems?(targets(for: index)) }
+                else if !selected.isEmpty { onCopyItems?(items.map(\.url).filter(selected.contains)) }
+            } else if !command, !event.modifierFlags.contains(.control), let typed = event.characters,
+                      !typed.isEmpty, typed.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 && $0.value < 0xF700 }) {
+                // Taper du texte filtre la liste par nom.
+                setQuery(query + typed)
+            } else {
+                super.keyDown(with: event)
+            }
         }
     }
 
@@ -168,6 +292,9 @@ final class StripView: NSView, NSDraggingSource {
 
     // MARK: Dessin
 
+    private func isActive(_ index: Int) -> Bool { hoveredItem == index }
+    private func isSelected(_ index: Int) -> Bool { selected.contains(items[index].url) }
+
     private func imageRect(_ index: Int) -> NSRect {
         guard index < layout.count else { return rowIconRect(index) }
         return Geometry.fitted(items[index].image.size, in: layout.cardFrame(index, scroll: scroll).insetBy(dx: 8, dy: 8))
@@ -179,6 +306,20 @@ final class StripView: NSView, NSDraggingSource {
         return Geometry.fitted(items[index].image.size, in: NSRect(x: row.minX + 6, y: row.midY - 9, width: 20, height: 18))
     }
 
+    /// L'épingle d'un fichier : pleine s'il est épinglé, en contour au survol.
+    private func drawPin(_ index: Int) {
+        let isPinned = pinned.contains(items[index].url)
+        guard layout.pins, isPinned || isActive(index) else { return }
+        let frame = layout.pinFrame(index, scroll: scroll)
+        let over = hit == .pin(index)
+        if index < layout.count || over {
+            NSColor.black.withAlphaComponent(over ? 0.55 : 0.35).setFill()
+            NSBezierPath(roundedRect: frame.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6).fill()
+        }
+        drawSymbol(isPinned ? "pin.fill" : "pin", isPinned ? "Désépingler" : "Épingler", size: 11,
+                   alpha: over || isPinned ? 1 : 0.75, center: NSPoint(x: frame.midX, y: frame.midY))
+    }
+
     private func drawList() {
         guard layout.listCount > 0 else { return }
         let view = layout.viewFrame
@@ -187,9 +328,10 @@ final class StripView: NSView, NSDraggingSource {
         for index in layout.count..<items.count {
             let row = layout.rowFrame(index, scroll: scroll)
             guard row.intersects(view) else { continue }
-            let hovered = hit == .row(index)
-            if hovered {
-                NSColor.white.withAlphaComponent(0.2).setFill()
+            let active = isActive(index), chosen = isSelected(index)
+            if active || chosen {
+                (chosen ? NSColor.controlAccentColor.withAlphaComponent(active ? 0.7 : 0.5)
+                        : NSColor.white.withAlphaComponent(0.2)).setFill()
                 NSBezierPath(roundedRect: row.insetBy(dx: 0, dy: 1), xRadius: 6, yRadius: 6).fill()
             }
             let icon = rowIconRect(index)
@@ -197,13 +339,16 @@ final class StripView: NSView, NSDraggingSource {
             NSBezierPath(roundedRect: icon, xRadius: 2, yRadius: 2).addClip()
             items[index].image.draw(in: icon)
             NSGraphicsContext.restoreGraphicsState()
-            let name = NSAttributedString(string: items[index].url.lastPathComponent, attributes: [
+            let label = showsDates ? DateLabel.text(for: items[index].date) : items[index].url.lastPathComponent
+            let name = NSAttributedString(string: label, attributes: [
                 .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: NSColor.white.withAlphaComponent(hovered ? 1 : 0.8),
+                .foregroundColor: NSColor.white.withAlphaComponent(active || chosen ? 1 : 0.8),
                 .paragraphStyle: paragraph,
             ])
             let height = name.size().height
-            name.draw(in: NSRect(x: row.minX + 32, y: row.midY - height / 2, width: row.width - 38, height: height))
+            let pinRoom: CGFloat = layout.pins && (active || pinned.contains(items[index].url)) ? 22 : 0
+            name.draw(in: NSRect(x: row.minX + 32, y: row.midY - height / 2, width: row.width - 38 - pinRoom, height: height))
+            drawPin(index)
         }
         // Filet entre la liste et les cartes.
         NSColor.white.withAlphaComponent(0.12).setFill()
@@ -236,7 +381,7 @@ final class StripView: NSView, NSDraggingSource {
         drawScrollMark()
 
         if items.isEmpty {
-            let empty = NSAttributedString(string: "Aucun fichier", attributes: [
+            let empty = NSAttributedString(string: query.isEmpty ? "Aucun fichier" : "Aucun résultat", attributes: [
                 .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white.withAlphaComponent(0.55),
             ])
             let area = layout.cardFrame(0)
@@ -254,9 +399,10 @@ final class StripView: NSView, NSDraggingSource {
         for index in 0..<layout.count {
             let card = layout.cardFrame(index, scroll: scroll)
             guard card.insetBy(dx: 0, dy: -StripLayout.captionHeight).intersects(layout.viewFrame) else { continue }
-            let hovered = hit == .card(index)
+            let hovered = isActive(index), chosen = isSelected(index)
             let path = NSBezierPath(roundedRect: card, xRadius: 12, yRadius: 12)
-            NSColor.white.withAlphaComponent(hovered ? 0.2 : 0.08).setFill()
+            (chosen ? NSColor.controlAccentColor.withAlphaComponent(0.35)
+                    : NSColor.white.withAlphaComponent(hovered ? 0.2 : 0.08)).setFill()
             path.fill()
 
             let rect = imageRect(index)
@@ -266,7 +412,7 @@ final class StripView: NSView, NSDraggingSource {
             NSGraphicsContext.restoreGraphicsState()
 
             let border = NSBezierPath(roundedRect: card.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
-            if hovered {
+            if hovered || chosen {
                 NSColor.controlAccentColor.setStroke()
                 border.lineWidth = 2
             } else {
@@ -274,6 +420,7 @@ final class StripView: NSView, NSDraggingSource {
                 border.lineWidth = 1
             }
             border.stroke()
+            drawPin(index)
 
             if layout.captions {
                 let paragraph = NSMutableParagraphStyle()
@@ -296,15 +443,19 @@ final class StripView: NSView, NSDraggingSource {
             NSBezierPath(roundedRect: layout.expandButtonFrame, xRadius: 7, yRadius: 7).fill()
         }
         var x = header.minX + 2
-        if let icon = icon {
+        let searching = !query.isEmpty
+        if searching {
+            drawSymbol("magnifyingglass", "Recherche", size: 13, alpha: 0.9, center: NSPoint(x: x + 11, y: header.midY))
+            x += 29
+        } else if let icon = icon {
             icon.draw(in: NSRect(x: x, y: header.midY - 11, width: 22, height: 22))
             x += 29
         }
         let right = layout.folderButton ? layout.settingsButtonFrame.minX - 4
-            : layout.instantButtons ? layout.copyButtonFrame.minX - 26 : header.maxX
+            : layout.instantButtons ? layout.trashButtonFrame.minX - 26 : header.maxX
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let titleText = NSAttributedString(string: title, attributes: [
+        paragraph.lineBreakMode = searching ? .byTruncatingHead : .byTruncatingTail
+        let titleText = NSAttributedString(string: searching ? query : title, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
             .paragraphStyle: paragraph,
         ])
@@ -316,6 +467,7 @@ final class StripView: NSView, NSDraggingSource {
             let arrowX = min(x + titleText.size().width, right) + 4
             drawSymbol("chevron.up", "Ouvrir toute la liste", size: 11, alpha: hit == .expandButton ? 1 : 0.7,
                        center: NSPoint(x: arrowX + 7, y: header.midY))
+            drawButton("trash", "Mettre à la corbeille", in: layout.trashButtonFrame, hovered: hit == .trashButton)
             drawButton("doc.on.doc", "Copier", in: layout.copyButtonFrame, hovered: hit == .copyButton)
         }
 
@@ -347,10 +499,12 @@ final class StripView: NSView, NSDraggingSource {
 /// Panneau sans bordure système, au fond translucide arrondi, qui accepte le clavier (Échap).
 final class StripPanel: NSPanel {
     var onCancel: (() -> Void)?
-    override var canBecomeKey: Bool { true }
+    /// Faux pour un panneau qui ne doit jamais prendre le clavier à l'app en cours.
+    var allowsKey = true
+    override var canBecomeKey: Bool { allowsKey }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 
-    static func make(frame: NSRect, content: StripView) -> StripPanel {
+    static func make(frame: NSRect, content: NSView, radius: CGFloat = StripLayout.cornerRadius) -> StripPanel {
         let panel = StripPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
         panel.isOpaque = false
@@ -365,7 +519,7 @@ final class StripPanel: NSPanel {
         background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
-        background.maskImage = roundedMask(radius: StripLayout.cornerRadius)
+        background.maskImage = roundedMask(radius: radius)
         background.autoresizingMask = [.width, .height]
         content.frame = background.bounds
         content.autoresizingMask = [.width, .height]

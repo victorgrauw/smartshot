@@ -37,6 +37,20 @@ Les réglages par défaut fixent le nombre de photos mises en avant, leur hauteu
 
 Le nom des captures n'est pas affiché ; l'option « Afficher le nom des fichiers » des réglages le rétablit. Les fichiers qui ne sont pas des images gardent toujours leur nom et s'ouvrent au clic dans leur app habituelle.
 
+### Clavier, recherche et actions
+
+- **Raccourci global** (⌃⌥⌘S par défaut, modifiable dans les réglages) : ouvre le panneau des captures tout à droite de l'écran, même sans icône dans le Dock.
+- **Flèches** haut et bas pour parcourir les fichiers, **Entrée** pour ouvrir, **Espace** pour Coup d'œil, **⌘C** pour copier, **Échap** pour fermer.
+- **Recherche** : tapez du texte, la liste se réduit aux fichiers dont le nom le contient, dans tout le dossier. Échap efface la recherche.
+- **⌘-clic** sélectionne plusieurs fichiers, à glisser ou copier ensemble.
+- **Clic droit** : ouvrir, ouvrir avec, Coup d'œil, copier, afficher dans le Finder, épingler, renommer, mettre à la corbeille.
+- **Épingle** : au survol d'un fichier, une épingle apparaît à droite. Un fichier épinglé reste dans une colonne au bord droit de l'écran, d'où il se glisse autant de fois qu'on veut, jusqu'à ce qu'on le désépingle.
+- En haut de la liste, les fichiers plus anciens se chargent à mesure qu'on défile.
+
+### Mises à jour
+
+SmartShot vérifie une fois par jour s'il existe une version plus récente sur GitHub et l'installe (réglable dans Général).
+
 ### Types de fichiers
 
 - **Images** (PNG, JPEG, HEIC, GIF, TIFF, WebP, PSD, RAW…) : vignette, et aperçu au survol à leur taille réelle au plus.

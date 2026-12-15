@@ -216,3 +216,49 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     // Hors de la zone qui défile, rien n'est cliquable.
     #expect(layout.hit(at: CGPoint(x: view.midX, y: view.maxY + 3), scroll: 50) == nil)
 }
+
+@Test func rechercheDatesEtVersions() {
+    #expect(FileLister.matches("Capture d'écran 2026.png", query: "ecran 2026"))
+    #expect(FileLister.matches("Facture Été.PDF", query: "ete pdf"))
+    #expect(!FileLister.matches("Facture.pdf", query: "devis"))
+    #expect(FileLister.matches("n'importe", query: ""))
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+    func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+    let now = date(2026, 12, 15, 10, 30)
+    #expect(DateLabel.text(for: date(2026, 12, 15, 10, 23), now: now, calendar: calendar) == "Aujourd'hui 10:23")
+    #expect(DateLabel.text(for: date(2026, 12, 14, 21, 26), now: now, calendar: calendar) == "Hier 21:26")
+    #expect(DateLabel.text(for: date(2026, 12, 9, 8, 5), now: now, calendar: calendar) == "9 déc. 08:05")
+    #expect(DateLabel.text(for: date(2025, 3, 2, 8, 5), now: now, calendar: calendar) == "2 mars 2025 08:05")
+
+    #expect(Version.isNewer("v0.2", than: "0.1"))
+    #expect(Version.isNewer("1.10", than: "1.9.4"))
+    #expect(!Version.isNewer("0.1", than: "0.1.0"))
+    #expect(!Version.isNewer("v0.1", than: "0.2"))
+}
+
+@Test func epinglesEtDefilementAuClavier() {
+    let layout = StripLayout(count: 3, listCount: 57, viewHeight: 700, captions: false, folderButton: true)
+    let pin = layout.pinFrame(4), cardPin = layout.pinFrame(0)
+    #expect(layout.hit(at: CGPoint(x: pin.midX, y: pin.midY)) == .pin(4))
+    #expect(layout.hit(at: CGPoint(x: cardPin.midX, y: cardPin.midY)) == .pin(0))
+    #expect(layout.hit(at: CGPoint(x: layout.rowFrame(4).minX + 30, y: pin.midY)) == .row(4))
+    // Pas d'épingle sur le nouveau fichier affiché seul.
+    let instant = StripLayout(count: 1, width: 240, captions: false, folderButton: false, instantButtons: true)
+    #expect(instant.hit(at: CGPoint(x: instant.pinFrame(0).midX, y: instant.pinFrame(0).midY)) == .card(0))
+    #expect(instant.hit(at: CGPoint(x: instant.trashButtonFrame.midX, y: instant.trashButtonFrame.midY)) == .trashButton)
+    #expect(instant.expandButtonFrame.maxX <= instant.trashButtonFrame.minX)
+    // Aller à un fichier hors de vue le fait entrer tout juste dans la zone ; un fichier visible ne bouge rien.
+    #expect(layout.scrollRevealing(1, scroll: 0) == 0)
+    let far = layout.scrollRevealing(59, scroll: 0)
+    #expect(far == layout.maxScroll)
+    #expect(layout.itemFrame(59, scroll: far).height == StripLayout.rowHeight)
+    let back = layout.scrollRevealing(0, scroll: far)
+    #expect(back == 0)
+    let middle = layout.scrollRevealing(40, scroll: 0)
+    #expect(layout.itemFrame(40, scroll: middle).height == StripLayout.rowHeight)
+    #expect(layout.rowFrame(40, scroll: middle).maxY == layout.viewFrame.maxY)
+}

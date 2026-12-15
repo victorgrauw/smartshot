@@ -18,6 +18,14 @@ final class SettingsModel: ObservableObject {
     @Published var custom: [String: DisplaySettings] = [:]
     /// Change à chaque modification d'icône, pour forcer le rafraîchissement des lignes.
     @Published var iconVersion = 0
+    /// Raccourci clavier global (« ⌃⌥⌘S »), nil s'il n'y en a pas.
+    @Published var shortcut: String?
+    /// Vrai pendant qu'on attend la frappe du nouveau raccourci.
+    @Published var recording = false
+    @Published var autoUpdate = true
+    @Published var updateStatus = ""
+    @Published var updateAvailable: String?
+    private var recorder: Any?
 
     init(library: Library) {
         self.library = library
@@ -35,12 +43,67 @@ final class SettingsModel: ObservableObject {
         instant = UserDefaults.standard.bool(forKey: Prefs.instant)
         loginItem = LoginItem.isEnabled
         defaults = DisplaySettings.defaults
+        shortcut = Hotkey.combo?.label
+        autoUpdate = Updater.automatic
+        updateStatus = Updater.shared.status
+        updateAvailable = Updater.shared.available
+        Updater.shared.onChange = { [weak self] in
+            self?.updateStatus = Updater.shared.status
+            self?.updateAvailable = Updater.shared.available
+        }
         var custom: [String: DisplaySettings] = [:]
         for document in documents {
             custom[document.name] = DisplaySettings.custom(for: document.name)
         }
         self.custom = custom
     }
+
+    // MARK: Raccourci clavier
+
+    /// Attend la prochaine frappe : avec ⌘, ⌃ ou ⌥ elle devient le raccourci ; Échap annule.
+    func recordShortcut() {
+        stopRecording()
+        recording = true
+        recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+            if event.keyCode == 53 {
+                self.stopRecording()
+            } else if let combo = Hotkey.combo(from: event) {
+                Hotkey.combo = combo
+                self.shortcut = combo.label
+                self.stopRecording()
+            }
+            return nil
+        }
+    }
+
+    func stopRecording() {
+        if let recorder = recorder { NSEvent.removeMonitor(recorder) }
+        recorder = nil
+        recording = false
+    }
+
+    func clearShortcut() {
+        stopRecording()
+        Hotkey.combo = nil
+        shortcut = nil
+    }
+
+    // MARK: Mise à jour
+
+    var version: String { Updater.shared.current }
+
+    func setAutoUpdate(_ on: Bool) {
+        Updater.automatic = on
+        autoUpdate = on
+    }
+
+    func checkForUpdate() {
+        updateStatus = "Vérification…"
+        Updater.shared.check(installing: false)
+    }
+
+    func installUpdate() { Updater.shared.install() }
 
     // MARK: Affichage
 
@@ -148,7 +211,8 @@ struct DisplayControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Afficher le nom des fichiers", isOn: $settings.showNames)
+            Toggle("Afficher le nom des fichiers sous les photos mises en avant", isOn: $settings.showNames)
+            Toggle("Dans la liste, afficher la date (« Hier 21:26 ») à la place du nom", isOn: $settings.showDates)
             Stepper(value: $settings.fileCount, in: 1...StripLayout.maxFiles) {
                 Text("Photos mises en avant en bas : \(settings.fileCount)")
             }
@@ -272,9 +336,37 @@ struct SettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                section("Raccourci clavier") {
+                    HStack {
+                        Text("Ouvrir les captures")
+                        Spacer()
+                        Button(model.recording ? "Tapez le raccourci…" : (model.shortcut ?? "Aucun")) {
+                            model.recording ? model.stopRecording() : model.recordShortcut()
+                        }
+                        .frame(minWidth: 130)
+                        if model.shortcut != nil {
+                            Button("Retirer") { model.clearShortcut() }
+                        }
+                    }
+                    Text("Le panneau s'ouvre tout à droite de l'écran, même sans icône dans le Dock. Flèches pour parcourir, Entrée pour ouvrir, Espace pour Coup d'œil, ⌘C pour copier ; tapez du texte pour chercher un fichier.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 section("Général") {
                     Toggle("Ouvrir SmartShot à l'ouverture de session", isOn: Binding(
                         get: { model.loginItem }, set: { model.setLoginItem($0) }))
+                    Toggle("Installer automatiquement les mises à jour", isOn: Binding(
+                        get: { model.autoUpdate }, set: { model.setAutoUpdate($0) }))
+                    HStack {
+                        Text("Version \(model.version)\(model.updateStatus.isEmpty ? "" : " — \(model.updateStatus)")")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        if model.updateAvailable != nil {
+                            Button("Installer") { model.installUpdate() }
+                        } else {
+                            Button("Vérifier") { model.checkForUpdate() }
+                        }
+                    }
                 }
                 if let message = model.message {
                     Text(message).font(.callout).foregroundStyle(.secondary)

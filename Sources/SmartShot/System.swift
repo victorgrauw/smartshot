@@ -10,6 +10,7 @@ enum Prefs {
     static let fileCount = "fichiersEnAvant"
     static let previewSize = "tailleApercu"
     static let panelWidth = "largeurPanneau"
+    static let showDates = "datesDansLaListe"
     static let oldLocation = "ancienEmplacement"
     static let oldThumbnail = "ancienneVignette"
 }
@@ -18,6 +19,8 @@ enum Prefs {
 /// peut avoir les siens, qui les remplacent.
 struct DisplaySettings: Equatable {
     var showNames = false
+    /// Dans la liste, la date d'arrivée (« Hier 21:26 ») à la place du nom du fichier.
+    var showDates = false
     /// 0 petite, 1 moyenne, 2 grande.
     var cardSize = 1
     /// Nombre de fichiers mis en avant : les plus récents, en grande vignette en bas du panneau.
@@ -45,6 +48,7 @@ struct DisplaySettings: Equatable {
             settings.fileCount = store.object(forKey: Prefs.fileCount) as? Int ?? settings.fileCount
             settings.previewSize = store.object(forKey: Prefs.previewSize) as? Int ?? settings.previewSize
             settings.panelWidth = store.object(forKey: Prefs.panelWidth) as? Double ?? settings.panelWidth
+            settings.showDates = store.bool(forKey: Prefs.showDates)
             return settings
         }
         set {
@@ -54,6 +58,7 @@ struct DisplaySettings: Equatable {
             store.set(newValue.fileCount, forKey: Prefs.fileCount)
             store.set(newValue.previewSize, forKey: Prefs.previewSize)
             store.set(newValue.panelWidth, forKey: Prefs.panelWidth)
+            store.set(newValue.showDates, forKey: Prefs.showDates)
         }
     }
 
@@ -66,6 +71,7 @@ struct DisplaySettings: Equatable {
         settings.fileCount = values["enAvant"] as? Int ?? settings.fileCount
         settings.previewSize = values["apercu"] as? Int ?? settings.previewSize
         settings.panelWidth = values["largeur"] as? Double ?? settings.panelWidth
+        settings.showDates = values["dates"] as? Bool ?? settings.showDates
         return settings
     }
 
@@ -76,7 +82,7 @@ struct DisplaySettings: Equatable {
         }
         UserDefaults.standard.set(["noms": settings.showNames, "cartes": settings.cardSize,
                                    "enAvant": settings.fileCount, "apercu": settings.previewSize,
-                                   "largeur": settings.panelWidth],
+                                   "largeur": settings.panelWidth, "dates": settings.showDates],
                                   forKey: key(document))
     }
 

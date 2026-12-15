@@ -12,6 +12,10 @@ public enum StripHit: Equatable {
     case expandButton
     /// Nouveau fichier affiché seul : copier le fichier.
     case copyButton
+    /// Nouveau fichier affiché seul : le mettre à la corbeille.
+    case trashButton
+    /// Épingle d'un fichier (carte ou ligne), visible au survol.
+    case pin(Int)
 }
 
 /// Géométrie du panneau. Sous l'en-tête, une seule colonne qui défile d'un bloc : en bas les cartes
@@ -58,6 +62,8 @@ public struct StripLayout: Equatable {
     public let folderButton: Bool
     /// Nouveau fichier affiché seul : le titre ouvre la liste, et un bouton « Copier » est à droite.
     public let instantButtons: Bool
+    /// Une épingle par fichier (dans la liste complète seulement).
+    public var pins: Bool { folderButton }
 
     /// `viewHeight` : hauteur offerte à la colonne ; nil pour tout montrer sans défilement.
     public init(count: Int, listCount: Int = 0, viewHeight: CGFloat? = nil, card: CGSize = StripLayout.cardSizes[1],
@@ -154,11 +160,35 @@ public struct StripLayout: Equatable {
     /// Bouton « Copier » du nouveau fichier affiché seul, tout à droite de l'en-tête.
     public var copyButtonFrame: CGRect { folderButtonFrame }
 
-    /// Zone du titre qui ouvre toute la liste : l'en-tête, jusqu'au bouton « Copier ».
+    /// Bouton « Corbeille » du nouveau fichier affiché seul, à gauche de « Copier ».
+    public var trashButtonFrame: CGRect { settingsButtonFrame }
+
+    /// Zone du titre qui ouvre toute la liste : l'en-tête, jusqu'aux boutons de droite.
     public var expandButtonFrame: CGRect {
         let header = headerFrame
-        return CGRect(x: header.minX - 4, y: header.minY - 2, width: copyButtonFrame.minX - header.minX,
+        return CGRect(x: header.minX - 4, y: header.minY - 2, width: trashButtonFrame.minX - header.minX,
                       height: header.height + 4)
+    }
+
+    /// Épingle d'un fichier : à droite de sa ligne, ou dans le coin haut droit de sa carte.
+    public func pinFrame(_ index: Int, scroll: CGFloat = 0) -> CGRect {
+        if index < count {
+            let card = cardFrame(index, scroll: scroll)
+            return CGRect(x: card.maxX - 28, y: card.maxY - 28, width: 24, height: 24)
+        }
+        let row = rowFrame(index, scroll: scroll)
+        return CGRect(x: row.maxX - 24, y: row.minY, width: 24, height: row.height)
+    }
+
+    /// Défilement qui rend ce fichier entièrement visible, en bougeant le moins possible.
+    public func scrollRevealing(_ index: Int, scroll: CGFloat) -> CGFloat {
+        let frame = index < count ? cardFrame(index).insetBy(dx: 0, dy: captions ? -Self.captionHeight : 0)
+                                  : rowFrame(index)
+        let view = viewFrame
+        var target = scroll
+        if frame.maxY - target > view.maxY { target = frame.maxY - view.maxY }
+        if frame.minY - target < view.minY { target = frame.minY - view.minY }
+        return min(max(target, 0), maxScroll)
     }
 
     /// Bouton des réglages, à gauche du bouton dossier.
@@ -170,11 +200,17 @@ public struct StripLayout: Equatable {
         if folderButton, folderButtonFrame.contains(point) { return .folderButton }
         if folderButton, settingsButtonFrame.contains(point) { return .settingsButton }
         if instantButtons, copyButtonFrame.contains(point) { return .copyButton }
+        if instantButtons, trashButtonFrame.contains(point) { return .trashButton }
         if instantButtons, expandButtonFrame.contains(point) { return .expandButton }
         guard viewFrame.contains(point) else { return nil }
-        for index in 0..<count where cardFrame(index, scroll: scroll).contains(point) { return .card(index) }
+        for index in 0..<count where cardFrame(index, scroll: scroll).contains(point) {
+            return pins && pinFrame(index, scroll: scroll).contains(point) ? .pin(index) : .card(index)
+        }
         let above = point.y - listBottom(scroll: scroll)
-        if above >= 0, Int(above / Self.rowHeight) < listCount { return .row(count + Int(above / Self.rowHeight)) }
+        if above >= 0, Int(above / Self.rowHeight) < listCount {
+            let index = count + Int(above / Self.rowHeight)
+            return pins && pinFrame(index, scroll: scroll).contains(point) ? .pin(index) : .row(index)
+        }
         return nil
     }
 

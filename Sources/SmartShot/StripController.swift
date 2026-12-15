@@ -1,8 +1,9 @@
 import AppKit
+import Quartz
 import SmartShotCore
 
-/// Ouvre et ferme le panneau, l'aperçu en grand, et la capture seule qui suit une nouvelle capture.
-final class StripController {
+/// Ouvre et ferme le panneau, l'aperçu en grand, et le fichier seul qui suit une nouvelle capture.
+final class StripController: NSObject, QLPreviewPanelDataSource {
     private enum Mode { case list, instant }
 
     private var panel: StripPanel?
@@ -12,6 +13,8 @@ final class StripController {
     /// Réglages d'affichage du dossier montré (les siens, ou ceux par défaut).
     private var display = DisplaySettings()
     private var screen: NSScreen?
+    /// Bas du panneau à l'écran (le haut du Dock, ou le bas de l'écran pour le raccourci clavier).
+    private var bottom: CGFloat = 0
     private var monitor: Any?
     private var instantTimer: Timer?
     private var lastOutsideClose: (time: Date, point: NSPoint)?
@@ -19,12 +22,21 @@ final class StripController {
     private var preview: NSPanel?
     private var previewImage: PreviewView?
     private var previewToken = 0
+    private var quickLookURL: URL?
+    private let pins = Pins.shared
 
     /// Ouvre la fenêtre de réglages (bouton du panneau).
     var onOpenSettings: (() -> Void)?
+    /// Place prise au bord droit d'un écran par l'étagère des fichiers épinglés.
+    var rightInset: ((NSScreen) -> CGFloat)?
 
     private var isListOpen: Bool { panel != nil && mode == .list }
     private var isDragging: Bool { view?.dragging == true }
+
+    override init() {
+        super.init()
+        pins.onChange.append { [weak self] in self?.view?.pinned = Set(self?.pins.urls ?? []) }
+    }
 
     // MARK: Ancrage (un par icône du Dock)
 
@@ -45,11 +57,9 @@ final class StripController {
     }
 
     /// Répartition des fichiers : le nombre de cartes des réglages, le reste en liste, et la hauteur
-    /// de la colonne qui défile sur cet écran.
+    /// de la colonne qui défile, du bas du panneau jusque sous la barre de menus.
     private func split(on screen: NSScreen, store: FolderStore) -> (cards: Int, viewHeight: CGFloat) {
         let captions = display.showNames || store.items.prefix(display.wantedFileCount).contains { !$0.isImage }
-        // Du haut du Dock jusque sous la barre de menus, avec une petite marge.
-        let bottom = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
         return StripLayout.split(height: screen.visibleFrame.maxY - bottom - 12, card: display.card,
                                  captions: captions, wanted: display.wantedFileCount, total: store.items.count)
     }
@@ -77,15 +87,37 @@ final class StripController {
         openList(document: document, store: store, anchor: anchor, screen: screen)
     }
 
+    // MARK: Raccourci clavier
+
+    /// Le raccourci ouvre (ou referme) le panneau tout à droite de l'écran où se trouve la souris,
+    /// à gauche de l'étagère des fichiers épinglés s'il y en a une.
+    func toggleFromHotkey(document: FolderDoc, store: FolderStore) {
+        if panel != nil {
+            let sameList = mode == .list && self.store === store
+            close(reason: "raccourci clavier", animated: sameList)
+            if sameList { return }
+        }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else {
+            return
+        }
+        let settings = DisplaySettings.resolved(for: document.name)
+        let width = CGFloat(settings.panelWidth) + StripLayout.padding * 2
+        let right = screen.visibleFrame.maxX - 8 - (rightInset?(screen) ?? 0)
+        openList(document: document, store: store,
+                 anchor: NSPoint(x: right - width / 2, y: screen.visibleFrame.minY + 8), screen: screen)
+    }
+
     private func openList(document: FolderDoc, store: FolderStore, anchor: NSPoint, screen: NSScreen) {
         display = .resolved(for: document.name)
+        bottom = anchor.y
         store.refresh()
         let split = split(on: screen, store: store)
         show(items: store.items, cards: split.cards, viewHeight: split.viewHeight, title: document.name, icon: document.icon,
              mode: .list, store: store, anchor: anchor, screen: screen)
     }
 
-    // MARK: Nouvelle capture
+    // MARK: Nouveau fichier
 
     func showInstant(_ item: FanItem, document: FolderDoc, store: FolderStore) {
         guard UserDefaults.standard.bool(forKey: Prefs.instant), panel == nil else { return }
@@ -97,48 +129,213 @@ final class StripController {
             anchor = last
             screen = home
         } else {
-            // Icône jamais cliquée : en bas à droite, là où macOS montrait sa vignette.
-            anchor = NSPoint(x: main.frame.maxX - 120, y: 0)
+            // Icône absente du Dock (ou jamais cliquée) : en bas à droite, là où macOS montrait sa vignette.
+            anchor = NSPoint(x: main.frame.maxX, y: 0)
         }
         anchor.y = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
+        let place = anchor
         display = .resolved(for: document.name)
+        bottom = place.y
         show(items: [item], cards: 1, viewHeight: nil, title: document.name, icon: document.icon,
-             mode: .instant, store: store, anchor: anchor, screen: screen)
+             mode: .instant, store: store, anchor: place, screen: screen)
         // La flèche à côté du titre ouvre toute la liste, au même endroit.
         view?.onExpand = { [weak self] in
             self?.close(reason: "ouvrir la liste", returnFocus: false, animated: false)
-            self?.openList(document: document, store: store, anchor: anchor, screen: screen)
+            self?.openList(document: document, store: store, anchor: place, screen: screen)
         }
         view?.onCopy = { [weak self] in
-            Self.copy(item)
+            Self.copy([item.url])
             self?.close(reason: "copie du fichier")
+        }
+        view?.onTrash = { [weak self] in
+            Self.trash([item.url])
+            self?.close(reason: "fichier mis à la corbeille")
         }
         scheduleInstantClose(after: 6)
     }
 
-    /// Met le fichier dans le presse-papiers : le fichier lui-même, et son image quand c'en est une,
-    /// pour que « Coller » marche aussi bien dans le Finder que dans une app qui attend une image.
-    private static func copy(_ item: FanItem) {
-        let entry = NSPasteboardItem()
-        entry.setString(item.url.absoluteString, forType: .fileURL)
-        if item.isImage, let data = try? Data(contentsOf: item.url) {
-            if item.url.pathExtension.lowercased() == "png" {
-                entry.setData(data, forType: .png)
-            } else if let tiff = NSImage(data: data)?.tiffRepresentation {
-                entry.setData(tiff, forType: .tiff)
+    // MARK: Actions sur les fichiers
+
+    private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "gif", "tiff", "tif", "bmp", "webp"]
+
+    /// Met les fichiers dans le presse-papiers. Pour une image seule, son contenu y est aussi,
+    /// pour que « Coller » marche dans le Finder comme dans une app qui attend une image.
+    private static func copy(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let entries: [NSPasteboardItem] = urls.map { url in
+            let entry = NSPasteboardItem()
+            entry.setString(url.absoluteString, forType: .fileURL)
+            if urls.count == 1, imageExtensions.contains(url.pathExtension.lowercased()),
+               let data = try? Data(contentsOf: url) {
+                if url.pathExtension.lowercased() == "png" {
+                    entry.setData(data, forType: .png)
+                } else if let tiff = NSImage(data: data)?.tiffRepresentation {
+                    entry.setData(tiff, forType: .tiff)
+                }
             }
+            return entry
         }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.writeObjects([entry])
-        Log.info("Copié : \(item.url.lastPathComponent)")
+        pasteboard.writeObjects(entries)
+        Log.info("Copié : \(urls.map(\.lastPathComponent).joined(separator: ", "))")
     }
+
+    /// À la corbeille (récupérable), jamais de suppression définitive.
+    private static func trash(_ urls: [URL]) {
+        for url in urls {
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                Log.info("Mis à la corbeille : \(url.lastPathComponent)")
+            } catch {
+                Log.error("Corbeille impossible pour \(url.lastPathComponent) : \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func open(_ urls: [URL], with application: URL? = nil) {
+        let preview = URL(fileURLWithPath: "/System/Applications/Preview.app")
+        for url in urls {
+            // Une image s'ouvre dans Aperçu, un autre fichier dans son app habituelle.
+            let isImage = Self.imageExtensions.contains(url.pathExtension.lowercased())
+            if let app = application ?? (isImage ? preview : nil) {
+                NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        close(reason: "ouverture du fichier", returnFocus: false)
+    }
+
+    /// Coup d'œil du système sur un fichier (touche Espace).
+    private func quickLook(_ url: URL) {
+        close(reason: "Coup d'œil", returnFocus: false)
+        quickLookURL = url
+        NSApp.activate(ignoringOtherApps: true)
+        guard let look = QLPreviewPanel.shared() else { return }
+        look.dataSource = self
+        look.makeKeyAndOrderFront(nil)
+        look.reloadData()
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: look,
+                                                          queue: .main) { [weak self] _ in
+            if let observer = observer { NotificationCenter.default.removeObserver(observer) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self?.giveFocusBack() }
+        }
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { quickLookURL == nil ? 0 : 1 }
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! { quickLookURL as NSURL? }
+
+    private func rename(_ url: URL) {
+        close(reason: "renommer", returnFocus: false)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Renommer le fichier"
+        alert.addButton(withTitle: "Renommer")
+        alert.addButton(withTitle: "Annuler")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = url.lastPathComponent
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        // Le nom est sélectionné sans son extension, comme dans le Finder.
+        DispatchQueue.main.async {
+            let stem = (url.lastPathComponent as NSString).deletingPathExtension
+            field.currentEditor()?.selectedRange = NSRange(location: 0, length: (stem as NSString).length)
+        }
+        let confirmed = alert.runModal() == .alertFirstButtonReturn
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if confirmed, !name.isEmpty, name != url.lastPathComponent, !name.contains("/") {
+            let target = url.deletingLastPathComponent().appendingPathComponent(name)
+            do {
+                try FileManager.default.moveItem(at: url, to: target)
+                pins.replace(url, with: target)
+                Log.info("Renommé : \(url.lastPathComponent) → \(name)")
+            } catch {
+                let failure = NSAlert()
+                failure.messageText = "Impossible de renommer le fichier"
+                failure.informativeText = error.localizedDescription
+                failure.runModal()
+            }
+        }
+        giveFocusBack()
+    }
+
+    // MARK: Menu du clic droit
+
+    private func showMenu(for index: Int, event: NSEvent) {
+        guard let strip = view, index < strip.items.count else { return }
+        let urls = strip.targets(for: index)
+        let single = urls.count == 1 ? urls[0] : nil
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, _ object: Any) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = object
+        }
+        add(urls.count > 1 ? "Ouvrir les \(urls.count) fichiers" : "Ouvrir", #selector(menuOpen(_:)), urls)
+        if let url = single {
+            let apps = NSWorkspace.shared.urlsForApplications(toOpen: url).prefix(12)
+            if !apps.isEmpty {
+                let parent = menu.addItem(withTitle: "Ouvrir avec", action: nil, keyEquivalent: "")
+                let submenu = NSMenu()
+                for app in apps {
+                    let item = submenu.addItem(withTitle: FileManager.default.displayName(atPath: app.path),
+                                               action: #selector(menuOpenWith(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = [url, app]
+                    let icon = NSWorkspace.shared.icon(forFile: app.path)
+                    icon.size = NSSize(width: 16, height: 16)
+                    item.image = icon
+                }
+                parent.submenu = submenu
+            }
+            add("Coup d'œil", #selector(menuQuickLook(_:)), url)
+        }
+        menu.addItem(.separator())
+        add("Copier", #selector(menuCopy(_:)), urls)
+        add("Afficher dans le Finder", #selector(menuReveal(_:)), urls)
+        if let url = single {
+            add(pins.contains(url) ? "Désépingler" : "Épingler à droite de l'écran", #selector(menuPin(_:)), url)
+            add("Renommer…", #selector(menuRename(_:)), url)
+        }
+        menu.addItem(.separator())
+        add(urls.count > 1 ? "Mettre les \(urls.count) fichiers à la corbeille" : "Mettre à la corbeille",
+            #selector(menuTrash(_:)), urls)
+        NSMenu.popUpContextMenu(menu, with: event, for: strip)
+        strip.refreshHover()
+    }
+
+    @objc private func menuOpen(_ sender: NSMenuItem) { open(sender.representedObject as? [URL] ?? []) }
+    @objc private func menuOpenWith(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [URL], pair.count == 2 else { return }
+        open([pair[0]], with: pair[1])
+    }
+    @objc private func menuQuickLook(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { quickLook(url) }
+    }
+    @objc private func menuCopy(_ sender: NSMenuItem) {
+        Self.copy(sender.representedObject as? [URL] ?? [])
+        close(reason: "copie du fichier")
+    }
+    @objc private func menuReveal(_ sender: NSMenuItem) {
+        NSWorkspace.shared.activateFileViewerSelecting(sender.representedObject as? [URL] ?? [])
+        close(reason: "afficher dans le Finder", returnFocus: false)
+    }
+    @objc private func menuPin(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { pins.toggle(url) }
+    }
+    @objc private func menuRename(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { rename(url) }
+    }
+    /// Le panneau reste ouvert : la liste se met à jour toute seule.
+    @objc private func menuTrash(_ sender: NSMenuItem) { Self.trash(sender.representedObject as? [URL] ?? []) }
 
     private func scheduleInstantClose(after delay: TimeInterval) {
         instantTimer?.invalidate()
         instantTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             guard let self = self, self.mode == .instant, self.panel != nil else { return }
-            // Tant que la souris est dessus ou qu'un glisser est en cours, la capture reste.
+            // Tant que la souris est dessus ou qu'un glisser est en cours, le fichier reste.
             if self.isDragging || self.view?.containsMouse == true {
                 self.scheduleInstantClose(after: 1.5)
             } else {
@@ -149,8 +346,8 @@ final class StripController {
 
     // MARK: Affichage
 
-    private func show(items: [FanItem], cards: Int, viewHeight: CGFloat?, title: String, icon: NSImage?, mode: Mode, store: FolderStore,
-                      anchor: NSPoint, screen: NSScreen) {
+    private func show(items: [FanItem], cards: Int, viewHeight: CGFloat?, title: String, icon: NSImage?, mode: Mode,
+                      store: FolderStore, anchor: NSPoint, screen: NSScreen) {
         self.mode = mode
         self.store = store
         self.screen = screen
@@ -158,17 +355,25 @@ final class StripController {
         strip.title = title
         strip.icon = icon
         strip.showsNames = display.showNames
+        strip.showsDates = display.showDates
         strip.cardSize = display.card
         strip.contentWidth = CGFloat(display.panelWidth)
         strip.showsFolderButton = mode == .list
         strip.showsInstantButtons = mode == .instant
+        strip.pinned = Set(pins.urls)
         strip.setItems(items, cards: cards, viewHeight: viewHeight)
         let frame = NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size)
         let panel = StripPanel.make(frame: frame, content: strip)
-        panel.onCancel = { [weak self] in self?.close(reason: "Échap") }
+        panel.onCancel = { [weak self, weak strip] in
+            // Échap efface d'abord la recherche, puis ferme.
+            if strip?.clearSearch() != true { self?.close(reason: "Échap") }
+        }
         strip.onHover = { [weak self] index in self?.showPreview(index) }
         strip.onPress = { [weak self] in self?.hidePreview() }
-        strip.onClick = { [weak self] index in self?.openFile(index) }
+        strip.onClick = { [weak self, weak strip] index in
+            guard let strip = strip, index < strip.items.count else { return }
+            self?.open([strip.items[index].url])
+        }
         strip.onOpenFolder = { [weak self] in
             NSWorkspace.shared.open(store.folder)
             self?.close(reason: "ouvrir dans le Finder", returnFocus: false)
@@ -177,6 +382,21 @@ final class StripController {
             self?.close(reason: "ouvrir les réglages", returnFocus: false)
             self?.onOpenSettings?()
         }
+        strip.onSearch = { store.search($0) }
+        strip.onNeedMore = { store.loadMore() }
+        strip.onTogglePin = { [weak self, weak strip] index in
+            guard let strip = strip, index < strip.items.count else { return }
+            self?.pins.toggle(strip.items[index].url)
+        }
+        strip.onCopyItems = { [weak self] urls in
+            Self.copy(urls)
+            self?.close(reason: "copie du fichier")
+        }
+        strip.onQuickLook = { [weak self, weak strip] index in
+            guard let strip = strip, index < strip.items.count else { return }
+            self?.quickLook(strip.items[index].url)
+        }
+        strip.onContextMenu = { [weak self] index, event in self?.showMenu(for: index, event: event) }
         strip.onDragBegan = { [weak self] in
             self?.hidePreview()
             // Invisible mais vivant : la vue reste la source du glisser, sans gêner le dépôt en dessous.
@@ -203,7 +423,7 @@ final class StripController {
                 self.close(reason: "clic ailleurs")
             }
         } else {
-            // Capture seule : elle s'affiche sans prendre le clavier ni activer l'app.
+            // Fichier seul : il s'affiche sans prendre le clavier ni activer l'app.
             panel.orderFrontRegardless()
         }
         NSAnimationContext.runAnimationGroup({ context in
@@ -216,31 +436,18 @@ final class StripController {
                                : "Nouveau fichier affiché : \(items.first?.url.lastPathComponent ?? "")")
     }
 
-    /// La liste a changé pendant que le panneau est ouvert (nouveau fichier, suppression).
+    /// La liste a changé pendant que le panneau est ouvert (nouveau fichier, suppression, recherche).
     func storeChanged(_ changed: FolderStore) {
         guard mode == .list, changed === store, let strip = view, let panel = panel, let screen = screen,
               !isDragging else { return }
         let split = split(on: screen, store: changed)
         hidePreview()
-        let anchor = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
+        // Le panneau garde son bord droit et son bas : il ne saute pas quand la liste change de taille.
+        let old = panel.frame
         strip.setItems(changed.items, cards: split.cards, viewHeight: split.viewHeight)
-        panel.setFrame(NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size),
-                       display: true)
+        let size = strip.layout.size
+        panel.setFrame(NSRect(x: old.maxX - size.width, y: old.minY, width: size.width, height: size.height), display: true)
         strip.refreshHover()
-    }
-
-    /// Clic simple : une image s'ouvre dans Aperçu, un autre fichier dans son app habituelle
-    /// (un sous-dossier, dans le Finder).
-    private func openFile(_ index: Int) {
-        guard let strip = view, index < strip.items.count else { return }
-        let item = strip.items[index]
-        if item.isImage {
-            NSWorkspace.shared.open([item.url], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Preview.app"),
-                                    configuration: NSWorkspace.OpenConfiguration())
-        } else {
-            NSWorkspace.shared.open(item.url)
-        }
-        close(reason: "ouverture du fichier", returnFocus: false)
     }
 
     func close(reason: String, returnFocus: Bool = true, animated: Bool = true) {
@@ -251,6 +458,8 @@ final class StripController {
         instantTimer = nil
         hidePreview()
         let wasList = mode == .list
+        // La prochaine ouverture repart des derniers fichiers, sans recherche.
+        if wasList { store?.resetView() }
         self.panel = nil
         self.view = nil
         self.store = nil

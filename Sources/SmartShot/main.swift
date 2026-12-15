@@ -5,6 +5,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let library = Library()
     private let controller = StripController()
+    private let shelf = ShelfController()
     private var settingsModel: SettingsModel!
     private var settingsWindow: NSWindow?
     private var gotDocumentClick = false
@@ -22,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         controller.onOpenSettings = { [weak self] in self?.showSettings() }
+        controller.rightInset = { [weak self] screen in self?.shelf.inset(on: screen) ?? 0 }
+        Hotkey.shared.onPress = { [weak self] in self?.openFromHotkey() }
         library.load()
         settingsModel = SettingsModel(library: library)
         buildMenu()
@@ -34,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             if app?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.controller.otherAppActivated() }
         }
+        shelf.start()
+        Hotkey.shared.register()
+        Updater.shared.start()
         let defaults = UserDefaults.standard
         let firstRun = !defaults.bool(forKey: Prefs.welcomed)
         if firstRun {
@@ -55,6 +61,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         controller.handleDockClick(document: document, store: library.store(for: document.folder))
+    }
+
+    /// Le raccourci clavier ouvre le dossier des captures (à défaut, le premier dossier).
+    private func openFromHotkey() {
+        let captures = ScreenCapturePrefs.locationURL.flatMap { library.document(for: $0.standardizedFileURL) }
+        guard let document = captures ?? library.document(for: library.defaultFolder) ?? library.documents.first else {
+            return
+        }
+        controller.toggleFromHotkey(document: document, store: library.store(for: document.folder))
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

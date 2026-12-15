@@ -34,6 +34,13 @@ public enum FileLister {
         return newestFirst(entries, limit: limit)
     }
 
+    /// Vrai si le nom contient tous les mots de la recherche, sans tenir compte de la casse ni des accents.
+    public static func matches(_ name: String, query: String) -> Bool {
+        query.split(separator: " ").allSatisfy {
+            name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
     /// Tri par date d'arrivée dans le dossier, comme les piles du Dock. Les fichiers arrivés dans les
     /// mêmes 5 secondes (un déplacement en bloc) sont départagés par leur date de création, puis leur nom.
     public static func newestFirst(_ entries: [FileEntry], limit: Int) -> [FileEntry] {
@@ -87,5 +94,39 @@ public enum FolderDocument {
         if path.hasPrefix("~/") { return home.appendingPathComponent(String(path.dropFirst(2))).standardizedFileURL }
         guard path.hasPrefix("/") else { return nil }
         return URL(fileURLWithPath: path).standardizedFileURL
+    }
+}
+
+/// Date d'un fichier dite simplement : « Aujourd'hui 10:23 », « Hier 21:26 », « 12 déc. 21:26 ».
+public enum DateLabel {
+    public static func text(for date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "HH:mm"
+        let time = formatter.string(from: date)
+        let day = calendar.startOfDay(for: date), today = calendar.startOfDay(for: now)
+        let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
+        if days == 0 { return "Aujourd'hui \(time)" }
+        if days == 1 { return "Hier \(time)" }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        formatter.dateFormat = sameYear ? "d MMM" : "d MMM yyyy"
+        return "\(formatter.string(from: date)) \(time)"
+    }
+}
+
+/// Compare des numéros de version (« 0.2 », « v1.10.3 »).
+public enum Version {
+    public static func isNewer(_ candidate: String, than current: String) -> Bool {
+        func parts(_ text: String) -> [Int] {
+            text.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0) ?? 0 }
+        }
+        let a = parts(candidate), b = parts(current)
+        for index in 0..<max(a.count, b.count) {
+            let x = index < a.count ? a[index] : 0, y = index < b.count ? b[index] : 0
+            if x != y { return x > y }
+        }
+        return false
     }
 }
