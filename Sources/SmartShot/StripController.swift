@@ -44,13 +44,14 @@ final class StripController {
         return size > 0 ? CGFloat(size) : 48
     }
 
-    /// Nombre de fichiers à montrer : celui des réglages, réduit à ce que la hauteur de l'écran permet.
-    private func fileCount(on screen: NSScreen, store: FolderStore) -> Int {
-        let captions = display.showNames || store.items.contains { !$0.isImage }
+    /// Répartition des fichiers : le nombre de cartes des réglages (réduit si l'écran est trop petit),
+    /// puis la liste, sur la hauteur qui reste.
+    private func split(on screen: NSScreen, store: FolderStore) -> (cards: Int, rows: Int) {
+        let captions = display.showNames || store.items.prefix(display.wantedFileCount).contains { !$0.isImage }
         // Du haut du Dock jusque sous la barre de menus, avec une petite marge.
         let bottom = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
-        return StripLayout.filesFitting(height: screen.visibleFrame.maxY - bottom - 12,
-                                        card: display.card, captions: captions, wanted: display.wantedFileCount)
+        return StripLayout.split(height: screen.visibleFrame.maxY - bottom - 12, card: display.card,
+                                 captions: captions, wanted: display.wantedFileCount, total: store.items.count)
     }
 
     // MARK: Clic sur une icône du Dock
@@ -75,7 +76,8 @@ final class StripController {
         saveAnchor(anchor, document.name)
         display = .resolved(for: document.name)
         store.refresh()
-        show(items: Array(store.items.prefix(fileCount(on: screen, store: store))), title: document.name, icon: document.icon,
+        let split = split(on: screen, store: store)
+        show(items: store.items, cards: split.cards, rows: split.rows, title: document.name, icon: document.icon,
              mode: .list, store: store, anchor: anchor, screen: screen)
     }
 
@@ -96,7 +98,7 @@ final class StripController {
         }
         anchor.y = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
         display = .resolved(for: document.name)
-        show(items: [item], title: document.name, icon: document.icon,
+        show(items: [item], cards: 1, rows: 0, title: document.name, icon: document.icon,
              mode: .instant, store: store, anchor: anchor, screen: screen)
         scheduleInstantClose(after: 6)
     }
@@ -116,7 +118,7 @@ final class StripController {
 
     // MARK: Affichage
 
-    private func show(items: [FanItem], title: String, icon: NSImage?, mode: Mode, store: FolderStore,
+    private func show(items: [FanItem], cards: Int, rows: Int, title: String, icon: NSImage?, mode: Mode, store: FolderStore,
                       anchor: NSPoint, screen: NSScreen) {
         self.mode = mode
         self.store = store
@@ -127,7 +129,7 @@ final class StripController {
         strip.showsNames = display.showNames
         strip.cardSize = display.card
         strip.showsFolderButton = mode == .list
-        strip.items = items
+        strip.setItems(items, cards: cards, rows: rows)
         let frame = NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size)
         let panel = StripPanel.make(frame: frame, content: strip)
         panel.onCancel = { [weak self] in self?.close(reason: "Échap") }
@@ -185,10 +187,10 @@ final class StripController {
     func storeChanged(_ changed: FolderStore) {
         guard mode == .list, changed === store, let strip = view, let panel = panel, let screen = screen,
               !isDragging else { return }
-        let count = fileCount(on: screen, store: changed)
+        let split = split(on: screen, store: changed)
         hidePreview()
         let anchor = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
-        strip.items = Array(changed.items.prefix(count))
+        strip.setItems(changed.items, cards: split.cards, rows: split.rows)
         panel.setFrame(NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size),
                        display: true)
         strip.refreshHover()
@@ -264,7 +266,7 @@ final class StripController {
         }
         guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
                                                  fraction: display.previewFraction,
-                                                 alignY: panel.frame.minY + strip.layout.cardFrame(index).midY,
+                                                 alignY: panel.frame.minY + strip.itemFrame(index).midY,
                                                  upscale: !isImage) else {
             hidePreview()
             return

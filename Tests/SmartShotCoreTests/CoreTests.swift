@@ -149,3 +149,37 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     #expect(PreviewPlacement.frame(natural: big, panel: CGRect(x: 100, y: 0, width: 204, height: 500),
                                    visible: CGRect(x: 0, y: 0, width: 500, height: 600)) == nil)
 }
+
+@Test func listeAuDessusDesCartes() {
+    let medium = StripLayout.cardSizes[1]
+    // 5 cartes, et la place restante en lignes : une quinzaine sur un grand écran.
+    let split = StripLayout.split(height: 1050, card: medium, captions: false, wanted: 5, total: 60)
+    #expect(split.cards == 5)
+    #expect(split.rows == 16)
+    #expect(StripLayout.split(height: 1050, card: medium, captions: false, wanted: 5, total: 8).rows == 3)
+    #expect(StripLayout.split(height: 1050, card: medium, captions: false, wanted: 5, total: 3) == (3, 0))
+    // Petit écran : moins de cartes, et la liste prend ce qui reste.
+    #expect(StripLayout.split(height: 300, card: medium, captions: false, wanted: 5, total: 60) == (1, 5))
+    #expect(StripLayout.split(height: 180, card: medium, captions: false, wanted: 5, total: 60) == (1, 0))
+
+    let layout = StripLayout(count: split.cards, listCount: 55, rows: split.rows, captions: false, folderButton: true)
+    #expect(layout.size.height <= 1050)
+    // Avec une liste, le panneau s'élargit pour laisser lire les noms.
+    let small = StripLayout(count: 5, listCount: 55, rows: 10, card: StripLayout.cardSizes[0], captions: false, folderButton: true)
+    #expect(small.size.width == StripLayout.listMinWidth + StripLayout.padding * 2)
+    #expect(small.cardFrame(0).width == small.listFrame.width)
+    #expect(layout.listFrame.minY > layout.cardFrame(4).maxY)
+    #expect(layout.headerFrame.minY > layout.listFrame.maxY)
+    // La ligne du bas est le fichier qui suit les cartes ; plus haut, des fichiers plus anciens.
+    let bottom = CGPoint(x: layout.listFrame.midX, y: layout.listFrame.minY + 2)
+    let top = CGPoint(x: layout.listFrame.midX, y: layout.listFrame.maxY - 2)
+    #expect(layout.hit(at: bottom) == .row(5))
+    #expect(layout.hit(at: top) == .row(20))
+    // En défilant, on remonte vers les plus anciens, jusqu'au dernier.
+    #expect(layout.maxScroll == 39 * StripLayout.rowHeight)
+    #expect(layout.hit(at: top, scroll: layout.maxScroll) == .row(59))
+    #expect(layout.hit(at: bottom, scroll: StripLayout.rowHeight * 2) == .row(7))
+    // Une ligne hors de vue n'a plus de cadre visible.
+    #expect(layout.itemFrame(59).isEmpty || layout.itemFrame(59).isNull)
+    #expect(layout.itemFrame(5).height == StripLayout.rowHeight)
+}

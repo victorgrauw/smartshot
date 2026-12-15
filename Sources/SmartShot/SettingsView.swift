@@ -156,7 +156,7 @@ struct DisplayControls: View {
             }
             .pickerStyle(.segmented)
             Stepper(value: $settings.fileCount, in: 1...StripLayout.maxFiles) {
-                Text("Nombre de fichiers affichés : \(settings.fileCount) au plus")
+                Text("Fichiers en vignette : \(settings.fileCount) (les suivants sont en liste)")
             }
             Picker("Taille de l'aperçu au survol", selection: $settings.previewSize) {
                 Text("Moyen").tag(0)

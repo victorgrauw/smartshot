@@ -1,15 +1,18 @@
 import CoreGraphics
 import Foundation
 
-/// Ce qui se trouve sous la souris dans le panneau.
+/// Ce qui se trouve sous la souris dans le panneau. Cartes et lignes portent l'indice du fichier
+/// (0 = le plus récent).
 public enum StripHit: Equatable {
     case card(Int)
+    case row(Int)
     case folderButton
     case settingsButton
 }
 
-/// Géométrie du panneau : un en-tête en haut, puis une colonne de cartes,
-/// la plus récente en bas (près du Dock), la plus ancienne en haut. Origine en bas à gauche.
+/// Géométrie du panneau, de bas en haut : les cartes des fichiers les plus récents (la plus récente
+/// en bas, près du Dock), puis la liste des fichiers suivants (une ligne chacun, les plus anciens
+/// en haut, qui défile), puis l'en-tête. Origine en bas à gauche.
 public struct StripLayout: Equatable {
     public static let padding: CGFloat = 14
     public static let spacing: CGFloat = 10
@@ -17,20 +20,38 @@ public struct StripLayout: Equatable {
     public static let headerGap: CGFloat = 10
     public static let captionHeight: CGFloat = 18
     public static let cornerRadius: CGFloat = 22
+    public static let rowHeight: CGFloat = 22
+    /// Largeur minimale du contenu quand la liste est là, pour que les noms restent lisibles.
+    public static let listMinWidth: CGFloat = 240
+    /// Espace entre les cartes et la liste.
+    public static let listGap: CGFloat = 10
+    /// Plafond du nombre de cartes.
     public static let maxFiles = 15
+    /// Nombre de cartes par défaut ; les fichiers suivants vont dans la liste.
+    public static let defaultCards = 5
+    /// Nombre de fichiers gardés en tout (cartes et liste).
+    public static let maxListed = 60
     /// Tailles de carte proposées dans les réglages : petite, moyenne, grande.
     public static let cardSizes = [CGSize(width: 132, height: 88), CGSize(width: 176, height: 116),
                                    CGSize(width: 248, height: 162)]
 
+    /// Nombre de cartes.
     public let count: Int
+    /// Nombre de fichiers dans la liste, au-dessus des cartes.
+    public let listCount: Int
+    /// Nombre de lignes de la liste visibles à la fois.
+    public let rows: Int
     public let card: CGSize
     /// Une ligne de nom sous chaque carte.
     public let captions: Bool
     /// Boutons « Ouvrir dans le Finder » et « Réglages » dans l'en-tête.
     public let folderButton: Bool
 
-    public init(count: Int, card: CGSize = StripLayout.cardSizes[1], captions: Bool, folderButton: Bool) {
+    public init(count: Int, listCount: Int = 0, rows: Int = 0, card: CGSize = StripLayout.cardSizes[1],
+                captions: Bool, folderButton: Bool) {
         self.count = max(0, count)
+        self.listCount = max(0, listCount)
+        self.rows = max(0, min(rows, self.listCount))
         self.card = card
         self.captions = captions
         self.folderButton = folderButton
@@ -43,25 +64,49 @@ public struct StripLayout: Equatable {
 
     private var pitch: CGFloat { Self.pitch(card: card, captions: captions) }
 
+    /// Largeur des cartes, des lignes et de l'en-tête. Avec une liste, les petites cartes s'élargissent.
+    public var contentWidth: CGFloat { rows > 0 ? max(card.width, Self.listMinWidth) : card.width }
+
     public var size: CGSize {
-        CGSize(width: card.width + Self.padding * 2, height: headerFrame.maxY + Self.padding)
+        CGSize(width: contentWidth + Self.padding * 2, height: headerFrame.maxY + Self.padding)
     }
 
     public func cardFrame(_ index: Int) -> CGRect {
         CGRect(x: Self.padding, y: Self.padding + CGFloat(index) * pitch + (captions ? Self.captionHeight : 0),
-               width: card.width, height: card.height)
+               width: contentWidth, height: card.height)
     }
 
     public func captionFrame(_ index: Int) -> CGRect {
         CGRect(x: Self.padding, y: Self.padding + CGFloat(index) * pitch - 2,
-               width: card.width, height: Self.captionHeight)
+               width: contentWidth, height: Self.captionHeight)
+    }
+
+    /// Zone visible de la liste (vide s'il n'y a pas de ligne).
+    public var listFrame: CGRect {
+        // Un panneau vide garde la place d'une carte, pour le message « aucun fichier ».
+        let cards = CGFloat(max(count, 1)) * pitch - Self.spacing
+        return CGRect(x: Self.padding, y: Self.padding + cards + (rows > 0 ? Self.listGap : 0),
+                      width: contentWidth, height: CGFloat(rows) * Self.rowHeight)
+    }
+
+    /// Défilement maximal de la liste, en points. À 0, on voit les fichiers les plus récents.
+    public var maxScroll: CGFloat { CGFloat(listCount - rows) * Self.rowHeight }
+
+    /// Cadre de la ligne d'un fichier de la liste (`index` ≥ `count`), pour ce défilement.
+    /// Il peut sortir de `listFrame` : la ligne est alors hors de vue.
+    public func rowFrame(_ index: Int, scroll: CGFloat = 0) -> CGRect {
+        let list = listFrame
+        return CGRect(x: list.minX, y: list.minY + CGFloat(index - count) * Self.rowHeight - scroll,
+                      width: list.width, height: Self.rowHeight)
+    }
+
+    /// Cadre d'un fichier, carte ou ligne.
+    public func itemFrame(_ index: Int, scroll: CGFloat = 0) -> CGRect {
+        index < count ? cardFrame(index) : rowFrame(index, scroll: scroll).intersection(listFrame)
     }
 
     public var headerFrame: CGRect {
-        // Un panneau vide garde la place d'une carte, pour le message « aucun fichier ».
-        let cards = CGFloat(max(count, 1)) * pitch - Self.spacing
-        return CGRect(x: Self.padding, y: Self.padding + cards + Self.headerGap,
-                      width: card.width, height: Self.headerHeight)
+        CGRect(x: Self.padding, y: listFrame.maxY + Self.headerGap, width: contentWidth, height: Self.headerHeight)
     }
 
     public var folderButtonFrame: CGRect {
@@ -74,19 +119,35 @@ public struct StripLayout: Equatable {
         folderButtonFrame.offsetBy(dx: -30, dy: 0)
     }
 
-    public func hit(at point: CGPoint) -> StripHit? {
+    public func hit(at point: CGPoint, scroll: CGFloat = 0) -> StripHit? {
         if folderButton, folderButtonFrame.contains(point) { return .folderButton }
         if folderButton, settingsButtonFrame.contains(point) { return .settingsButton }
         for index in 0..<count where cardFrame(index).contains(point) { return .card(index) }
+        let list = listFrame
+        if list.contains(point) {
+            let row = Int((point.y - list.minY + scroll) / Self.rowHeight)
+            if row >= 0, row < listCount { return .row(count + row) }
+        }
         return nil
     }
 
-    /// Nombre de fichiers affichables dans cette hauteur (du haut du Dock au haut de l'écran),
+    /// Nombre de cartes affichables dans cette hauteur (du haut du Dock au haut de l'écran),
     /// sans dépasser `wanted`.
     public static func filesFitting(height: CGFloat, card: CGSize, captions: Bool, wanted: Int) -> Int {
         let usable = height - padding * 2 - headerHeight - headerGap + spacing
         let fitting = Int(usable / pitch(card: card, captions: captions))
         return max(1, min(wanted, fitting, maxFiles))
+    }
+
+    /// Répartit `total` fichiers dans cette hauteur : `wanted` cartes au plus, puis autant de lignes
+    /// de liste visibles que la place restante le permet.
+    public static func split(height: CGFloat, card: CGSize, captions: Bool, wanted: Int,
+                             total: Int) -> (cards: Int, rows: Int) {
+        let cards = min(filesFitting(height: height, card: card, captions: captions, wanted: wanted), max(0, total))
+        let used = padding * 2 + headerHeight + headerGap
+            + CGFloat(max(cards, 1)) * pitch(card: card, captions: captions) - spacing
+        let rows = Int((height - used - listGap) / rowHeight)
+        return (cards, max(0, min(rows, total - cards)))
     }
 
     /// Coin bas gauche du panneau : centré sur l'ancrage, borné pour rester dans l'écran.

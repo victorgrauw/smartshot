@@ -7,7 +7,7 @@ enum Prefs {
     static let welcomed = "accueilVu"
     static let showNames = "afficherNoms"
     static let cardSize = "tailleCartes"
-    static let fileCount = "nombreFichiers"
+    static let fileCount = "nombreCartes"
     static let previewSize = "tailleApercu"
     static let oldLocation = "ancienEmplacement"
     static let oldThumbnail = "ancienneVignette"
@@ -19,8 +19,9 @@ struct DisplaySettings: Equatable {
     var showNames = false
     /// 0 petite, 1 moyenne, 2 grande.
     var cardSize = 1
-    /// Plafond du nombre de fichiers ; le panneau en montre moins si l'écran est trop petit.
-    var fileCount = StripLayout.maxFiles
+    /// Nombre de cartes (les fichiers les plus récents, en vignette) ; les suivants vont dans la liste.
+    /// Le panneau en montre moins si l'écran est trop petit.
+    var fileCount = StripLayout.defaultCards
     /// Aperçu au survol : 0 moyen, 1 grand, 2 maximum.
     var previewSize = 2
 
@@ -57,7 +58,7 @@ struct DisplaySettings: Equatable {
         var settings = DisplaySettings()
         settings.showNames = values["noms"] as? Bool ?? settings.showNames
         settings.cardSize = values["cartes"] as? Int ?? settings.cardSize
-        settings.fileCount = values["nombre"] as? Int ?? settings.fileCount
+        settings.fileCount = values["vignettes"] as? Int ?? settings.fileCount
         settings.previewSize = values["apercu"] as? Int ?? settings.previewSize
         return settings
     }
@@ -68,7 +69,7 @@ struct DisplaySettings: Equatable {
             return
         }
         UserDefaults.standard.set(["noms": settings.showNames, "cartes": settings.cardSize,
-                                   "nombre": settings.fileCount, "apercu": settings.previewSize],
+                                   "vignettes": settings.fileCount, "apercu": settings.previewSize],
                                   forKey: key(document))
     }
 

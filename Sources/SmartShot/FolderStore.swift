@@ -136,7 +136,7 @@ final class FolderStore {
         let folder = self.folder
         let known = cache
         queue.async { [weak self] in
-            let entries = FileLister.list(in: folder, limit: StripLayout.maxFiles)
+            let entries = FileLister.list(in: folder, limit: StripLayout.maxListed)
             var images: [String: CachedThumb] = [:]
             for entry in entries {
                 if let cached = known[entry.url.path] {
