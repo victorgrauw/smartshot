@@ -125,6 +125,15 @@ private func entry(_ name: String, _ time: TimeInterval) -> FileEntry {
     let document = try #require(PreviewPlacement.frame(natural: CGSize(width: 210, height: 297), panel: panel,
                                                        visible: visible, upscale: true))
     #expect(document.height >= 1080 - PreviewPlacement.margin * 2 - 1)
+    // Le cadre et le nom s'ajoutent autour de l'image, sans dépasser la place ; largeur minimale tenue.
+    let chrome = CGSize(width: 24, height: 50)
+    let framed = try #require(PreviewPlacement.frame(natural: CGSize(width: 200, height: 100), panel: panel,
+                                                     visible: visible, chrome: chrome, minWidth: 240))
+    #expect(framed.size == CGSize(width: 240, height: 150))
+    let framedDocument = try #require(PreviewPlacement.frame(natural: CGSize(width: 210, height: 297), panel: panel,
+                                                             visible: visible, upscale: true, chrome: chrome))
+    #expect(framedDocument.height <= 1080 - PreviewPlacement.margin * 2)
+    #expect(framedDocument.height >= 1080 - PreviewPlacement.margin * 2 - 1)
     // À la hauteur de l'élément survolé, sans sortir de l'écran.
     let low = try #require(PreviewPlacement.frame(natural: CGSize(width: 600, height: 300), panel: panel, visible: visible, alignY: 400))
     #expect(low.midY == 400)

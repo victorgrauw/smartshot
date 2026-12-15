@@ -23,6 +23,32 @@ enum Thumbnailer {
         return NSSize(width: width, height: height)
     }
 
+    /// Première page d'un PDF, dessinée à la taille demandée. nil si ce n'est pas un PDF lisible
+    /// (protégé par mot de passe, par exemple).
+    static func pdfPage(_ url: URL, maxPixel: CGFloat) -> CGImage? {
+        guard url.pathExtension.lowercased() == "pdf", let document = CGPDFDocument(url as CFURL),
+              document.isUnlocked, let page = document.page(at: 1) else { return nil }
+        var size = page.getBoxRect(.cropBox).size
+        if page.rotationAngle % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
+        guard size.width > 0, size.height > 0 else { return nil }
+        let scale = maxPixel / max(size.width, size.height)
+        let width = max(1, Int(size.width * scale)), height = max(1, Int(size.height * scale))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let target = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(target)
+        context.interpolationQuality = .high
+        // La transformation de la page ne l'agrandit jamais : on agrandit d'abord, puis on place la page
+        // dans sa taille d'origine.
+        context.scaleBy(x: scale, y: scale)
+        context.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: size),
+                                                     rotate: 0, preserveAspectRatio: true))
+        context.drawPDFPage(page)
+        return context.makeImage()
+    }
+
     /// Vignette Coup d'œil pour ce qui n'est pas une image (PDF, vidéo…). nil si le système n'en a pas.
     /// Bloquant : à appeler hors du fil principal.
     static func quickLook(_ url: URL, size: CGSize = CGSize(width: 248, height: 162), scale: CGFloat = 2,
@@ -64,8 +90,6 @@ struct FanItem {
 
     /// Faux pour tout ce qui n'est pas une image : le nom est alors toujours affiché.
     var isImage: Bool { kind == .image }
-    /// Vrai si un aperçu en grand existe au survol.
-    var hasPreview: Bool { kind != .icon }
 }
 
 /// Tient à jour la liste des derniers fichiers du dossier et leurs vignettes,
@@ -141,6 +165,9 @@ final class FolderStore {
             for entry in entries {
                 if let cached = known[entry.url.path] {
                     images[entry.url.path] = cached
+                } else if let page = Thumbnailer.pdfPage(entry.url, maxPixel: 420) {
+                    // Avant le décodage d'image, qui lirait un PDF comme une petite image de 72 points par pouce.
+                    images[entry.url.path] = .quickLook(page)
                 } else if let image = Thumbnailer.cgImage(entry.url, maxPixel: 420) {
                     images[entry.url.path] = .image(image)
                 } else if let image = Thumbnailer.quickLook(entry.url) {

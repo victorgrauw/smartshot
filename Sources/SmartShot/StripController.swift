@@ -17,7 +17,7 @@ final class StripController {
     private var lastOutsideClose: (time: Date, point: NSPoint)?
 
     private var preview: NSPanel?
-    private var previewImage: NSImageView?
+    private var previewImage: PreviewView?
     private var previewToken = 0
 
     /// Ouvre la fenêtre de réglages (bouton du panneau).
@@ -253,22 +253,25 @@ final class StripController {
 
     private func showPreview(_ index: Int?) {
         guard let index = index, let strip = view, let panel = panel, let screen = screen,
-              index < strip.items.count, strip.items[index].hasPreview, !strip.dragging else {
+              index < strip.items.count, !strip.dragging else {
             hidePreview()
             return
         }
         let item = strip.items[index]
         let scale = screen.backingScaleFactor
-        // Une image s'affiche au plus à sa taille réelle ; un document (PDF…) n'en a pas et remplit la place.
+        // Une image s'affiche au plus à sa taille réelle ; un document (PDF…) n'en a pas et remplit la place ;
+        // un fichier sans aperçu montre son icône.
         let isImage = item.isImage
-        var natural = item.image.size
+        let isIcon = item.kind == .icon
+        var natural = isIcon ? NSSize(width: 192, height: 192) : item.image.size
         if isImage, let pixels = Thumbnailer.pixelSize(item.url) {
             natural = NSSize(width: pixels.width / scale, height: pixels.height / scale)
         }
         guard let frame = PreviewPlacement.frame(natural: natural, panel: panel.frame, visible: screen.visibleFrame,
                                                  fraction: display.previewFraction,
                                                  alignY: panel.frame.minY + strip.itemFrame(index).midY,
-                                                 upscale: !isImage) else {
+                                                 upscale: !isImage && !isIcon, chrome: PreviewView.chrome,
+                                                 minWidth: PreviewView.minWidth) else {
             hidePreview()
             return
         }
@@ -281,18 +284,22 @@ final class StripController {
             window.level = .popUpMenu
             window.ignoresMouseEvents = true
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            let imageView = NSImageView(frame: NSRect(origin: .zero, size: frame.size))
-            imageView.imageScaling = .scaleAxesIndependently
-            imageView.autoresizingMask = [.width, .height]
-            imageView.wantsLayer = true
-            imageView.layer?.cornerRadius = 10
-            imageView.layer?.masksToBounds = true
-            imageView.layer?.borderWidth = 1
-            imageView.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
-            window.contentView = imageView
+            window.appearance = NSAppearance(named: .vibrantDark)
+            // Même fond translucide arrondi que le panneau.
+            let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+            background.material = .hudWindow
+            background.blendingMode = .behindWindow
+            background.state = .active
+            background.maskImage = StripPanel.roundedMask(radius: StripLayout.cornerRadius)
+            let content = PreviewView(frame: background.bounds)
+            content.autoresizingMask = [.width, .height]
+            background.addSubview(content)
+            window.contentView = background
             preview = window
-            previewImage = imageView
+            previewImage = content
         }
+        previewImage?.title = item.url.lastPathComponent
+        previewImage?.isIcon = isIcon
         // La vignette agrandie tout de suite, l'image nette dès qu'elle est décodée.
         previewImage?.image = item.image
         preview?.setFrame(frame, display: true)
@@ -302,11 +309,13 @@ final class StripController {
         previewToken += 1
         let token = previewToken
         let url = item.url
+        guard !isIcon else { return }
         let maxPixel = max(frame.width, frame.height) * scale
         let size = frame.size
         DispatchQueue.global(qos: .userInteractive).async {
             let full = isImage ? Thumbnailer.cgImage(url, maxPixel: maxPixel)
-                               : Thumbnailer.quickLook(url, size: size, scale: scale, timeout: 5)
+                               : Thumbnailer.pdfPage(url, maxPixel: maxPixel)
+                                 ?? Thumbnailer.quickLook(url, size: size, scale: scale, timeout: 5)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, self.previewToken == token, let full = full else { return }
                 self.previewImage?.image = NSImage(cgImage: full, size: NSSize(width: full.width, height: full.height))

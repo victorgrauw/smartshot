@@ -347,7 +347,7 @@ final class StripPanel: NSPanel {
     }
 
     /// Masque étirable : coins arrondis, centre plein.
-    private static func roundedMask(radius: CGFloat) -> NSImage {
+    static func roundedMask(radius: CGFloat) -> NSImage {
         let side = radius * 2 + 1
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             NSColor.black.setFill()
