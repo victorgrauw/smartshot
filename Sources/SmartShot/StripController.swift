@@ -44,9 +44,9 @@ final class StripController {
         return size > 0 ? CGFloat(size) : 48
     }
 
-    /// Répartition des fichiers : le nombre de cartes des réglages (réduit si l'écran est trop petit),
-    /// puis la liste, sur la hauteur qui reste.
-    private func split(on screen: NSScreen, store: FolderStore) -> (cards: Int, rows: Int) {
+    /// Répartition des fichiers : le nombre de cartes des réglages, le reste en liste, et la hauteur
+    /// de la colonne qui défile sur cet écran.
+    private func split(on screen: NSScreen, store: FolderStore) -> (cards: Int, viewHeight: CGFloat) {
         let captions = display.showNames || store.items.prefix(display.wantedFileCount).contains { !$0.isImage }
         // Du haut du Dock jusque sous la barre de menus, avec une petite marge.
         let bottom = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
@@ -77,7 +77,7 @@ final class StripController {
         display = .resolved(for: document.name)
         store.refresh()
         let split = split(on: screen, store: store)
-        show(items: store.items, cards: split.cards, rows: split.rows, title: document.name, icon: document.icon,
+        show(items: store.items, cards: split.cards, viewHeight: split.viewHeight, title: document.name, icon: document.icon,
              mode: .list, store: store, anchor: anchor, screen: screen)
     }
 
@@ -98,7 +98,7 @@ final class StripController {
         }
         anchor.y = screen.frame.minY + DockAnchor.band(tileSize: tileSize)
         display = .resolved(for: document.name)
-        show(items: [item], cards: 1, rows: 0, title: document.name, icon: document.icon,
+        show(items: [item], cards: 1, viewHeight: nil, title: document.name, icon: document.icon,
              mode: .instant, store: store, anchor: anchor, screen: screen)
         scheduleInstantClose(after: 6)
     }
@@ -118,7 +118,7 @@ final class StripController {
 
     // MARK: Affichage
 
-    private func show(items: [FanItem], cards: Int, rows: Int, title: String, icon: NSImage?, mode: Mode, store: FolderStore,
+    private func show(items: [FanItem], cards: Int, viewHeight: CGFloat?, title: String, icon: NSImage?, mode: Mode, store: FolderStore,
                       anchor: NSPoint, screen: NSScreen) {
         self.mode = mode
         self.store = store
@@ -128,8 +128,9 @@ final class StripController {
         strip.icon = icon
         strip.showsNames = display.showNames
         strip.cardSize = display.card
+        strip.contentWidth = CGFloat(display.panelWidth)
         strip.showsFolderButton = mode == .list
-        strip.setItems(items, cards: cards, rows: rows)
+        strip.setItems(items, cards: cards, viewHeight: viewHeight)
         let frame = NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size)
         let panel = StripPanel.make(frame: frame, content: strip)
         panel.onCancel = { [weak self] in self?.close(reason: "Échap") }
@@ -190,7 +191,7 @@ final class StripController {
         let split = split(on: screen, store: changed)
         hidePreview()
         let anchor = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
-        strip.setItems(changed.items, cards: split.cards, rows: split.rows)
+        strip.setItems(changed.items, cards: split.cards, viewHeight: split.viewHeight)
         panel.setFrame(NSRect(origin: strip.layout.origin(anchor: anchor, screen: screen.frame), size: strip.layout.size),
                        display: true)
         strip.refreshHover()

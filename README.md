@@ -31,9 +31,9 @@ SmartShot tourne en fond : il n'apparaît ni parmi les apps du Dock ni dans ⌘T
 - **Clic simple** : la capture s'ouvre dans Aperçu.
 - **Ouvrir dans le Finder** : l'icône de dossier en haut à droite du panneau ouvre le dossier. La roue dentée à côté ouvre les réglages.
 
-Le panneau montre les fichiers les plus récents en vignettes (cinq par défaut), et les suivants dans une liste au-dessus, une ligne par fichier avec son icône et son nom. La liste défile vers les fichiers plus anciens, jusqu'à 60 fichiers en tout ; ses lignes se survolent, s'ouvrent et se glissent comme les vignettes.
+Le panneau montre les fichiers les plus récents en grandes vignettes, en bas (trois par défaut), et les suivants dans une liste au-dessus, une ligne par fichier avec son icône et son nom. Tout défile d'un bloc vers les fichiers plus anciens, jusqu'à 60 fichiers : les vignettes descendent et sortent par le bas. Les lignes se survolent, s'ouvrent et se glissent comme les vignettes.
 
-Les réglages par défaut fixent l'affichage du nom des fichiers, la taille des cartes, le nombre de fichiers en vignette et la taille de l'aperçu au survol. Chaque dossier peut avoir ses propres réglages : le bouton à curseurs de sa ligne les ouvre.
+Les réglages par défaut fixent le nombre de photos mises en avant, leur hauteur, la largeur du panneau, l'affichage du nom des fichiers et la taille de l'aperçu au survol. Chaque dossier peut avoir ses propres réglages : le bouton à curseurs de sa ligne les ouvre.
 
 Le nom des captures n'est pas affiché ; l'option « Afficher le nom des fichiers » des réglages le rétablit. Les fichiers qui ne sont pas des images gardent toujours leur nom et s'ouvrent au clic dans leur app habituelle.
 

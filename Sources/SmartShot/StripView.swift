@@ -8,14 +8,16 @@ final class StripView: NSView, NSDraggingSource {
     private(set) var items: [FanItem] = []
     /// Nombre de fichiers montrés en carte ; les suivants sont dans la liste.
     private var cardCount = 0
-    /// Nombre de lignes de la liste visibles à la fois.
-    private var visibleRows = 0
-    /// Défilement de la liste, en points : 0 montre les fichiers les plus récents.
+    /// Hauteur offerte à la colonne qui défile (nil : tout montrer).
+    private var viewHeight: CGFloat?
+    /// Défilement de la colonne, en points : 0 montre les fichiers les plus récents.
     private(set) var scroll: CGFloat = 0
     var title = "" { didSet { needsDisplay = true } }
     var icon: NSImage? { didSet { needsDisplay = true } }
     var showsNames = false { didSet { relayout() } }
     var cardSize = StripLayout.cardSizes[1] { didSet { relayout() } }
+    /// Largeur du contenu choisie dans les réglages.
+    var contentWidth: CGFloat? { didSet { relayout() } }
     /// Bouton « Ouvrir dans le Finder » (absent quand on montre une capture seule).
     var showsFolderButton = true { didSet { relayout() } }
 
@@ -49,11 +51,12 @@ final class StripView: NSView, NSDraggingSource {
     /// Indice du fichier survolé (carte ou ligne), nil ailleurs.
     var hoveredItem: Int? { Self.item(hit) }
 
-    /// Remplace les fichiers : les `cards` premiers en carte, les autres en liste de `rows` lignes visibles.
-    func setItems(_ items: [FanItem], cards: Int, rows: Int) {
+    /// Remplace les fichiers : les `cards` premiers en carte, les autres en liste, dans une colonne
+    /// de `viewHeight` points de haut qui défile.
+    func setItems(_ items: [FanItem], cards: Int, viewHeight: CGFloat? = nil) {
         self.items = items
         cardCount = min(max(cards, 0), items.count)
-        visibleRows = rows
+        self.viewHeight = viewHeight
         relayout()
     }
 
@@ -63,8 +66,8 @@ final class StripView: NSView, NSDraggingSource {
     private func relayout() {
         // Un fichier qui n'est pas une image ne se reconnaît qu'à son nom : on l'affiche toujours.
         let captions = showsNames || items.prefix(cardCount).contains { !$0.isImage }
-        layout = StripLayout(count: cardCount, listCount: items.count - cardCount, rows: visibleRows,
-                             card: cardSize, captions: captions, folderButton: showsFolderButton)
+        layout = StripLayout(count: cardCount, listCount: items.count - cardCount, viewHeight: viewHeight,
+                             card: cardSize, width: contentWidth, captions: captions, folderButton: showsFolderButton)
         scroll = min(scroll, layout.maxScroll)
         setFrameSize(layout.size)
         removeAllToolTips()
@@ -99,8 +102,8 @@ final class StripView: NSView, NSDraggingSource {
         layout.hit(at: convert(event.locationInWindow, from: nil), scroll: scroll)
     }
 
-    /// La molette fait défiler la liste, où que soit la souris dans le panneau :
-    /// vers le haut, on remonte vers les fichiers plus anciens.
+    /// La molette fait défiler toute la colonne, cartes comprises, où que soit la souris dans le panneau :
+    /// en remontant vers les fichiers plus anciens, tout descend et les cartes sortent par le bas.
     override func scrollWheel(with event: NSEvent) {
         guard layout.maxScroll > 0 else { return }
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY
@@ -156,7 +159,7 @@ final class StripView: NSView, NSDraggingSource {
 
     private func imageRect(_ index: Int) -> NSRect {
         guard index < layout.count else { return rowIconRect(index) }
-        return Geometry.fitted(items[index].image.size, in: layout.cardFrame(index).insetBy(dx: 8, dy: 8))
+        return Geometry.fitted(items[index].image.size, in: layout.cardFrame(index, scroll: scroll).insetBy(dx: 8, dy: 8))
     }
 
     /// Petite vignette (ou icône) au début d'une ligne de la liste.
@@ -166,15 +169,13 @@ final class StripView: NSView, NSDraggingSource {
     }
 
     private func drawList() {
-        let list = layout.listFrame
-        guard layout.rows > 0 else { return }
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: list).addClip()
+        guard layout.listCount > 0 else { return }
+        let view = layout.viewFrame
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingMiddle
         for index in layout.count..<items.count {
             let row = layout.rowFrame(index, scroll: scroll)
-            guard row.intersects(list) else { continue }
+            guard row.intersects(view) else { continue }
             let hovered = hit == .row(index)
             if hovered {
                 NSColor.white.withAlphaComponent(0.2).setFill()
@@ -193,19 +194,20 @@ final class StripView: NSView, NSDraggingSource {
             let height = name.size().height
             name.draw(in: NSRect(x: row.minX + 32, y: row.midY - height / 2, width: row.width - 38, height: height))
         }
-        NSGraphicsContext.restoreGraphicsState()
-
-        // Repère de défilement, dans la marge de droite.
-        if layout.maxScroll > 0 {
-            let height = max(24, list.height * CGFloat(layout.rows) / CGFloat(layout.listCount))
-            let y = list.minY + (list.height - height) * scroll / layout.maxScroll
-            NSColor.white.withAlphaComponent(0.3).setFill()
-            NSBezierPath(roundedRect: NSRect(x: list.maxX + 5, y: y, width: 3, height: height),
-                         xRadius: 1.5, yRadius: 1.5).fill()
-        }
         // Filet entre la liste et les cartes.
         NSColor.white.withAlphaComponent(0.12).setFill()
-        NSRect(x: list.minX, y: list.minY - StripLayout.listGap / 2, width: list.width, height: 1).fill()
+        NSRect(x: view.minX, y: layout.listBottom(scroll: scroll) - StripLayout.listGap / 2, width: view.width, height: 1).fill()
+    }
+
+    /// Repère de défilement, dans la marge de droite.
+    private func drawScrollMark() {
+        guard layout.maxScroll > 0 else { return }
+        let view = layout.viewFrame
+        let height = max(24, view.height * view.height / layout.contentHeight)
+        let y = view.minY + (view.height - height) * scroll / layout.maxScroll
+        NSColor.white.withAlphaComponent(0.3).setFill()
+        NSBezierPath(roundedRect: NSRect(x: view.maxX + 5, y: y, width: 3, height: height),
+                     xRadius: 1.5, yRadius: 1.5).fill()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -220,7 +222,7 @@ final class StripView: NSView, NSDraggingSource {
         outline.stroke()
 
         drawHeader()
-        drawList()
+        drawScrollMark()
 
         if items.isEmpty {
             let empty = NSAttributedString(string: "Aucun fichier", attributes: [
@@ -232,8 +234,15 @@ final class StripView: NSView, NSDraggingSource {
             return
         }
 
+        // Tout ce qui défile est rogné à la zone sous l'en-tête.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: layout.viewFrame).addClip()
+        drawList()
+
         for index in 0..<layout.count {
-            let card = layout.cardFrame(index)
+            let card = layout.cardFrame(index, scroll: scroll)
+            guard card.insetBy(dx: 0, dy: -StripLayout.captionHeight).intersects(layout.viewFrame) else { continue }
             let hovered = hit == .card(index)
             let path = NSBezierPath(roundedRect: card, xRadius: 12, yRadius: 12)
             NSColor.white.withAlphaComponent(hovered ? 0.2 : 0.08).setFill()
@@ -264,7 +273,7 @@ final class StripView: NSView, NSDraggingSource {
                     .foregroundColor: NSColor.white.withAlphaComponent(hovered ? 0.95 : 0.6),
                     .paragraphStyle: paragraph,
                 ])
-                name.draw(in: layout.captionFrame(index).insetBy(dx: 4, dy: 2))
+                name.draw(in: layout.captionFrame(index, scroll: scroll).insetBy(dx: 4, dy: 2))
             }
         }
     }

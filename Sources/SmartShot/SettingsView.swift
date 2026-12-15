@@ -149,14 +149,21 @@ struct DisplayControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Afficher le nom des fichiers", isOn: $settings.showNames)
-            Picker("Taille des cartes", selection: $settings.cardSize) {
+            Stepper(value: $settings.fileCount, in: 1...StripLayout.maxFiles) {
+                Text("Photos mises en avant en bas : \(settings.fileCount)")
+            }
+            Text("Les plus récentes, en grande vignette. Les suivantes sont dans la liste au-dessus.")
+                .font(.caption).foregroundStyle(.secondary)
+            Picker("Hauteur des photos mises en avant", selection: $settings.cardSize) {
                 Text("Petite").tag(0)
                 Text("Moyenne").tag(1)
                 Text("Grande").tag(2)
             }
             .pickerStyle(.segmented)
-            Stepper(value: $settings.fileCount, in: 1...StripLayout.maxFiles) {
-                Text("Fichiers en vignette : \(settings.fileCount) (les suivants sont en liste)")
+            HStack {
+                Text("Largeur du panneau")
+                Slider(value: $settings.panelWidth, in: Double(StripLayout.widths.lowerBound)...Double(StripLayout.widths.upperBound), step: 20)
+                Text("\(Int(settings.panelWidth)) pt").monospacedDigit().frame(width: 52, alignment: .trailing)
             }
             Picker("Taille de l'aperçu au survol", selection: $settings.previewSize) {
                 Text("Moyen").tag(0)

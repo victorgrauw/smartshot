@@ -7,8 +7,9 @@ enum Prefs {
     static let welcomed = "accueilVu"
     static let showNames = "afficherNoms"
     static let cardSize = "tailleCartes"
-    static let fileCount = "nombreCartes"
+    static let fileCount = "fichiersEnAvant"
     static let previewSize = "tailleApercu"
+    static let panelWidth = "largeurPanneau"
     static let oldLocation = "ancienEmplacement"
     static let oldThumbnail = "ancienneVignette"
 }
@@ -19,11 +20,13 @@ struct DisplaySettings: Equatable {
     var showNames = false
     /// 0 petite, 1 moyenne, 2 grande.
     var cardSize = 1
-    /// Nombre de cartes (les fichiers les plus récents, en vignette) ; les suivants vont dans la liste.
-    /// Le panneau en montre moins si l'écran est trop petit.
+    /// Nombre de fichiers mis en avant : les plus récents, en grande vignette en bas du panneau.
+    /// Les suivants vont dans la liste.
     var fileCount = StripLayout.defaultCards
     /// Aperçu au survol : 0 moyen, 1 grand, 2 maximum.
     var previewSize = 2
+    /// Largeur du panneau, en points (sans ses marges).
+    var panelWidth = Double(StripLayout.defaultWidth)
 
     var card: CGSize { StripLayout.cardSizes[min(max(cardSize, 0), StripLayout.cardSizes.count - 1)] }
     var previewFraction: CGFloat {
@@ -41,6 +44,7 @@ struct DisplaySettings: Equatable {
             settings.cardSize = store.object(forKey: Prefs.cardSize) as? Int ?? settings.cardSize
             settings.fileCount = store.object(forKey: Prefs.fileCount) as? Int ?? settings.fileCount
             settings.previewSize = store.object(forKey: Prefs.previewSize) as? Int ?? settings.previewSize
+            settings.panelWidth = store.object(forKey: Prefs.panelWidth) as? Double ?? settings.panelWidth
             return settings
         }
         set {
@@ -49,6 +53,7 @@ struct DisplaySettings: Equatable {
             store.set(newValue.cardSize, forKey: Prefs.cardSize)
             store.set(newValue.fileCount, forKey: Prefs.fileCount)
             store.set(newValue.previewSize, forKey: Prefs.previewSize)
+            store.set(newValue.panelWidth, forKey: Prefs.panelWidth)
         }
     }
 
@@ -58,8 +63,9 @@ struct DisplaySettings: Equatable {
         var settings = DisplaySettings()
         settings.showNames = values["noms"] as? Bool ?? settings.showNames
         settings.cardSize = values["cartes"] as? Int ?? settings.cardSize
-        settings.fileCount = values["vignettes"] as? Int ?? settings.fileCount
+        settings.fileCount = values["enAvant"] as? Int ?? settings.fileCount
         settings.previewSize = values["apercu"] as? Int ?? settings.previewSize
+        settings.panelWidth = values["largeur"] as? Double ?? settings.panelWidth
         return settings
     }
 
@@ -69,7 +75,8 @@ struct DisplaySettings: Equatable {
             return
         }
         UserDefaults.standard.set(["noms": settings.showNames, "cartes": settings.cardSize,
-                                   "vignettes": settings.fileCount, "apercu": settings.previewSize],
+                                   "enAvant": settings.fileCount, "apercu": settings.previewSize,
+                                   "largeur": settings.panelWidth],
                                   forKey: key(document))
     }
 
